@@ -11,6 +11,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Multi-canvas generation**: `XCSGenerator.addCanvas(title?)` starts another canvas; every
+  following `.addText()`/`.addPath()`/`.addBitmap()`/`.addLayer()` call targets it. Both
+  `.toBytes()` (`.xcs`) and `.toXsBytes()` (`.xs`) write every canvas. In `.xs` output,
+  identical `processing` settings share one `profiles.json` entry across canvases, with one
+  binding per canvas, matching real multi-canvas exports.
+- **Native xTool Studio variables** ("Variable Design", `.xs` only; see `src/variables.ts`):
+  - `.addText(..., { variable: 'Name' })` and `.addVariableRow(values, repeat?)` create a
+    variable and its data rows in generated `.xs` files.
+  - `extractXsVariables(buffer)` reads variables and rows from an existing `.xs` file.
+  - `setXsVariableRows(buffer, rows)` replaces an existing file's data rows; every other
+    archive entry passes through byte-for-byte unchanged.
+  - Reverse-engineered from a single xTool Studio v1.11.9 export (one TEXT variable, one row),
+    so it is unverified against the real application beyond that shape.
+
+### Changed
+
+- `buildXsArchive` takes an optional fourth `variables` argument, and `XsProcessingBinding`
+  an optional `canvasId`. Existing calls behave as before.
+
 [Back to Top](#changelog)
 
 ## [0.8.2] - 2026-10-13

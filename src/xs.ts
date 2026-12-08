@@ -1,8 +1,18 @@
 import { unzipSync, zipSync } from 'fflate';
-import type { XcsVariable, XsDisplaysChunk } from './types.js';
+import type { XcsDisplay, XcsVariable, XsDisplaysChunk } from './types.js';
 import { collectTextTokens, substituteTextDisplays } from './substitution.js';
 import type { XCSFile } from './builder.js';
 import type * as opentype from 'opentype.js';
+import {
+  EMPTY_BATCH_DATA,
+  buildCanvasVariables,
+  readBatchData,
+  replaceBatchRows,
+  type XsBatchData,
+  type XsCanvasVariableData,
+  type XsCanvasVariables,
+  type XsVariableRow,
+} from './variables.js';
 
 /**
  * `.xs` is xTool Studio's replacement for `.xcs`, introduced in xTool
@@ -34,6 +44,13 @@ import type * as opentype from 'opentype.js';
  */
 
 const DISPLAYS_CHUNK_RE = /^canvases\/[^/]+\/displays-\d+\.json$/;
+const CANVAS_META_RE = /^canvases\/([^/]+)\.json$/;
+
+interface XsCanvasMeta {
+  id: string;
+  batchData?: XsBatchData;
+  [key: string]: unknown;
+}
 
 function decodeJson<T>(bytes: Uint8Array): T {
   return JSON.parse(new TextDecoder().decode(bytes)) as T;
@@ -99,8 +116,87 @@ export function renderXsFile(
   return zipSync(entries);
 }
 
-function encodeJson(value: unknown): Uint8Array {
+function encodeJson(value: unknown) {
   return new TextEncoder().encode(JSON.stringify(value));
+}
+
+/** Every canvas metadata entry that defines at least one native variable. */
+function variableCanvases(
+  entries: Record<string, Uint8Array>
+): Array<{ path: string; meta: XsCanvasMeta; batchData: XsBatchData }> {
+  const found: Array<{ path: string; meta: XsCanvasMeta; batchData: XsBatchData }> = [];
+  for (const [path, data] of Object.entries(entries)) {
+    if (!CANVAS_META_RE.test(path)) continue;
+    const meta = decodeJson<XsCanvasMeta>(data);
+    const batchData = meta.batchData;
+    if (batchData?.varList?.length) found.push({ path, meta, batchData });
+  }
+  return found;
+}
+
+/**
+ * Returns xTool Studio's native "Variable Design" variables and data
+ * rows, one entry per canvas that defines any -- see src/variables.ts
+ * for the format. Unrelated to `{{token}}` placeholders
+ * (`extractXsTokens`). Returns an empty array for files with no native
+ * variables, which includes everything saved before the feature existed.
+ */
+export function extractXsVariables(buffer: ArrayBuffer): XsCanvasVariableData[] {
+  const entries = unzipSync(new Uint8Array(buffer));
+  return variableCanvases(entries).map(({ meta, batchData }) => readBatchData(meta.id, batchData));
+}
+
+/**
+ * Replaces the data rows of an `.xs` file's native variables, leaving
+ * the design itself untouched -- xTool Studio substitutes each row's
+ * values and re-lays-out the text itself at batch time, so (unlike
+ * `renderXsFile`) no glyph data is regenerated here and curved text
+ * keeps its curve. Each row's `values` is keyed by variable name; a
+ * variable a row leaves out gets its bound display's current text.
+ * When several canvases define variables, each takes the names it
+ * knows from every row.
+ *
+ * Throws when the file has no native variables, when a row names a
+ * variable no canvas defines, or when a canvas has a non-TEXT variable
+ * (a shape this package hasn't seen). Every archive entry other than
+ * the affected `canvases/<canvasId>.json` files passes through
+ * byte-for-byte unchanged.
+ */
+export function setXsVariableRows(buffer: ArrayBuffer, rows: XsVariableRow[]): Uint8Array {
+  const entries = unzipSync(new Uint8Array(buffer));
+  const canvases = variableCanvases(entries);
+  if (canvases.length === 0) {
+    throw new Error('Cannot set variable rows: this .xs file defines no variables.');
+  }
+
+  const knownNames = new Set(
+    canvases.flatMap(({ batchData }) => (batchData.varList ?? []).map((variable) => variable.name))
+  );
+  rows.forEach((row, index) => {
+    for (const name of Object.keys(row.values)) {
+      if (!knownNames.has(name)) {
+        throw new Error(
+          `Variable row ${index} sets "${name}", which is not a variable in this file ` +
+            `(known: ${[...knownNames].map((known) => `"${known}"`).join(', ')}).`
+        );
+      }
+    }
+  });
+
+  const displayTexts = new Map<string, string>();
+  for (const [path, data] of Object.entries(entries)) {
+    if (!DISPLAYS_CHUNK_RE.test(path)) continue;
+    for (const display of decodeJson<XsDisplaysChunk>(data).displays) {
+      if (typeof display.id === 'string' && typeof display.text === 'string') {
+        displayTexts.set(display.id, display.text);
+      }
+    }
+  }
+
+  for (const { path, meta, batchData } of canvases) {
+    entries[path] = encodeJson({ ...meta, batchData: replaceBatchRows(batchData, rows, displayTexts) });
+  }
+  return zipSync(entries);
 }
 
 /**
@@ -116,6 +212,8 @@ export interface XsProcessingBinding {
   processingType: string;
   values: Record<string, unknown>;
   displayIds: string[];
+  /** The canvas these displays are on; defaults to the project's first canvas. */
+  canvasId?: string;
 }
 
 function generateXsId(prefix: string): string {
@@ -130,24 +228,50 @@ function generateXsId(prefix: string): string {
   return `${prefix}:${uuid}`;
 }
 
-/** Builds `profiles.json`'s contents and the `LASER_PLANE` mode's `profileRefs`/`bindings`. */
+interface CanvasProcessing {
+  profileRefs: string[];
+  deviceBindings: unknown[];
+}
+
+/**
+ * Builds `profiles.json`'s contents and each canvas's `LASER_PLANE`
+ * `profileRefs`/`bindings`. Identical settings share one profile even
+ * across canvases, each canvas referencing it through its own binding
+ * -- matching real multi-canvas exports.
+ */
 function buildProcessing(
-  canvasId: string,
+  canvasIds: string[],
   bindings: XsProcessingBinding[]
-): { profiles: Record<string, unknown>; profileRefs: string[]; deviceBindings: unknown[] } {
+): { profiles: Record<string, unknown>; byCanvas: Map<string, CanvasProcessing> } {
   const profiles: Record<string, unknown> = {};
-  const profileRefs: string[] = [];
-  const deviceBindings: unknown[] = [];
+  const profileIdBySettings = new Map<string, string>();
+  const byCanvas = new Map<string, CanvasProcessing>(
+    canvasIds.map((canvasId) => [canvasId, { profileRefs: [], deviceBindings: [] }])
+  );
 
   for (const binding of bindings) {
-    const profileId = generateXsId('profile');
-    profiles[profileId] = {
-      id: profileId,
-      processingType: binding.processingType,
-      values: binding.values,
-    };
-    profileRefs.push(profileId);
-    deviceBindings.push({
+    const canvasId = binding.canvasId ?? canvasIds[0];
+    const canvasProcessing = byCanvas.get(canvasId);
+    if (!canvasProcessing) {
+      throw new Error(`Processing binding targets canvas ${canvasId}, which is not in the project.`);
+    }
+
+    const settingsKey = JSON.stringify([binding.processingType, binding.values]);
+    let profileId = profileIdBySettings.get(settingsKey);
+    if (!profileId) {
+      profileId = generateXsId('profile');
+      profileIdBySettings.set(settingsKey, profileId);
+      profiles[profileId] = {
+        id: profileId,
+        processingType: binding.processingType,
+        values: binding.values,
+      };
+    }
+
+    if (!canvasProcessing.profileRefs.includes(profileId)) {
+      canvasProcessing.profileRefs.push(profileId);
+    }
+    canvasProcessing.deviceBindings.push({
       bindingId: generateXsId('binding'),
       canvasId,
       mode: 'LASER_PLANE',
@@ -156,7 +280,7 @@ function buildProcessing(
     });
   }
 
-  return { profiles, profileRefs, deviceBindings };
+  return { profiles, byCanvas };
 }
 
 /** Decodes a `data:<mimeType>;base64,<data>` URL into its raw bytes and mime type. */
@@ -208,30 +332,101 @@ function coverResourceEntries(coverDataUrl: string): Record<string, Uint8Array> 
  * against the real application, like the curved-text caveats
  * documented in `src/glyphs.ts`.
  *
- * Only single-canvas, single-chunk output is produced (`XCSGenerator`
- * itself only ever builds one canvas); real xTool Studio exports may
- * split a canvas's displays across multiple `displays-<n>.json` chunks,
- * but a single chunk is equally valid.
+ * Every canvas in `file.canvas` is written, each as a single
+ * `displays-0.json` chunk; real xTool Studio exports may split a
+ * canvas's displays across multiple `displays-<n>.json` chunks, but a
+ * single chunk is equally valid. `file.canvasId` is the active canvas.
  *
  * `deviceCode` (`devices/device-<id>.json`'s own `deviceCode`, e.g.
  * `"ZY013"` for a P2S -- see `src/machines.ts`) defaults to `file.device.id`
  * when not given, matching the placeholder this function always used
  * before `XCSGenerator` started resolving real machine identities.
+ *
+ * `variables` (see `XCSGenerator.addText`'s `variable` option) adds
+ * xTool Studio's native "Variable Design" data -- see src/variables.ts.
+ * When no canvas has variables, no `batchData` is written at all, as
+ * in exports from before that feature existed.
  */
 export function buildXsArchive(
   file: XCSFile,
   processingBindings: XsProcessingBinding[] = [],
-  deviceCode: string = file.device.id
+  deviceCode: string = file.device.id,
+  variables: XsCanvasVariables[] = []
 ): Uint8Array {
-  const canvas = file.canvas[0];
-  if (!canvas) {
+  if (file.canvas.length === 0) {
     throw new Error('Cannot build a .xs archive from a project with no canvas.');
   }
 
-  const { profiles, profileRefs, deviceBindings } = buildProcessing(
-    canvas.id,
-    processingBindings
-  );
+  const canvasIds = file.canvas.map((canvas) => canvas.id);
+  const activeCanvasId = canvasIds.includes(file.canvasId) ? file.canvasId : canvasIds[0];
+  const { profiles, byCanvas } = buildProcessing(canvasIds, processingBindings);
+
+  const activeVariables = variables.filter((entry) => entry.variables.length > 0);
+  for (const entry of activeVariables) {
+    if (!canvasIds.includes(entry.canvasId)) {
+      throw new Error(`Variables target canvas ${entry.canvasId}, which is not in the project.`);
+    }
+  }
+
+  const canvasEntries: Record<string, Uint8Array> = {};
+  const deviceProcessing: Record<string, unknown> = {};
+
+  for (const canvas of file.canvas) {
+    const canvasVariables = activeVariables.find((entry) => entry.canvasId === canvas.id);
+    const built = canvasVariables
+      ? buildCanvasVariables(canvas.displays as unknown as XcsDisplay[], canvasVariables)
+      : undefined;
+    const batchData = built?.batchData ?? (activeVariables.length > 0 ? EMPTY_BATCH_DATA : undefined);
+
+    canvasEntries[`canvases/${canvas.id}.json`] = encodeJson({
+      id: canvas.id,
+      title: canvas.title,
+      hidden: false,
+      layerData: canvas.layerData,
+      groupData: canvas.groupData,
+      ...(batchData ? { batchData } : {}),
+      extendInfo: {
+        version: canvas.extendInfo.version,
+        minCanvasVersion: canvas.extendInfo.minCanvasVersion,
+        displayProcessConfigMap: {},
+        rulerPluginData: { rulerGuide: [] },
+        type: '2d',
+      },
+      chunkLayout: { displayCount: canvas.displays.length, chunkCount: 1, chunkIndexes: [0] },
+    });
+    canvasEntries[`canvases/${canvas.id}/displays-0.json`] = encodeJson({
+      canvasId: canvas.id,
+      chunkIndex: 0,
+      displays: built?.displays ?? canvas.displays,
+    });
+
+    const canvasProcessing = byCanvas.get(canvas.id);
+    deviceProcessing[canvas.id] = {
+      id: canvas.id,
+      activeMode: 'LASER_PLANE',
+      modes: {
+        LASER_PLANE: {
+          ignoredDisplayIds: [],
+          data: {
+            material: 0,
+            thickness: null,
+            perimeter: null,
+            diameter: null,
+            isProcessByLayer: false,
+            pathPlanning: 'auto',
+            fillPlanning: 'separate',
+            scanDirection: 'topToBottom',
+            enableOddEvenKerf: true,
+            focalLen: null,
+            focalLength: null,
+          },
+          profileRefs: canvasProcessing?.profileRefs ?? [],
+          patches: {},
+          bindings: canvasProcessing?.deviceBindings ?? [],
+        },
+      },
+    };
+  }
 
   return zipSync({
     '.format': new TextEncoder().encode('v2'),
@@ -246,7 +441,7 @@ export function buildXsArchive(
       projectId: file.projectTraceID,
       projectTraceID: file.projectTraceID,
       projectName: 'Untitled',
-      activeCanvasId: canvas.id,
+      activeCanvasId,
       activeDeviceId: file.device.id,
       versionInfo: {
         source: 'web',
@@ -259,64 +454,19 @@ export function buildXsArchive(
       },
       created: file.created,
       modify: file.modify,
-      modules: { canvases: [canvas.id], devices: [file.device.id] },
+      modules: { canvases: canvasIds, devices: [file.device.id] },
       cover: 'resources/project-cover.png',
       customProjectData: { projectTraceID: file.projectTraceID },
     }),
     'profiles.json': encodeJson({ profiles }),
-    [`canvases/${canvas.id}.json`]: encodeJson({
-      id: canvas.id,
-      title: canvas.title,
-      hidden: false,
-      layerData: canvas.layerData,
-      groupData: canvas.groupData,
-      extendInfo: {
-        version: canvas.extendInfo.version,
-        minCanvasVersion: canvas.extendInfo.minCanvasVersion,
-        displayProcessConfigMap: {},
-        rulerPluginData: { rulerGuide: [] },
-        type: '2d',
-      },
-      chunkLayout: { displayCount: canvas.displays.length, chunkCount: 1, chunkIndexes: [0] },
-    }),
-    [`canvases/${canvas.id}/displays-0.json`]: encodeJson({
-      canvasId: canvas.id,
-      chunkIndex: 0,
-      displays: canvas.displays,
-    }),
+    ...canvasEntries,
     [`devices/device-${file.device.id}.json`]: encodeJson({
       id: file.device.id,
       deviceCode,
       extId: file.extId,
       extName: file.extName,
       power: [file.device.power],
-      processing: {
-        [canvas.id]: {
-          id: canvas.id,
-          activeMode: 'LASER_PLANE',
-          modes: {
-            LASER_PLANE: {
-              ignoredDisplayIds: [],
-              data: {
-                material: 0,
-                thickness: null,
-                perimeter: null,
-                diameter: null,
-                isProcessByLayer: false,
-                pathPlanning: 'auto',
-                fillPlanning: 'separate',
-                scanDirection: 'topToBottom',
-                enableOddEvenKerf: true,
-                focalLen: null,
-                focalLength: null,
-              },
-              profileRefs,
-              patches: {},
-              bindings: deviceBindings,
-            },
-          },
-        },
-      },
+      processing: deviceProcessing,
     }),
     ...coverResourceEntries(file.cover),
   });

@@ -27,6 +27,8 @@ The library uses no framework, no DOM, and no Node.js-only features. It works in
 - Save the project as `.xcs` or `.xs`.
 - Pick a target machine from a list of 13 xTool devices.
 - Set power and speed for each object in `.xs` output.
+- Build projects with more than one canvas.
+- Read, create, and fill xTool Studio's own variables (Variable Design) in `.xs` files.
 
 [Back to Top](#table-of-contents)
 
@@ -119,6 +121,20 @@ Keep these points in mind:
 - The `processing` option only changes `.xs` output. Objects with the same settings share one profile.
 - The library does not check the processing values. Confirm power and speed in xTool Studio before you cut.
 
+A project can have more than one canvas, and `.xs` text can be an xTool Studio variable with its own data rows:
+
+```ts
+const bytes = createXCS('P2S')
+  .addText('Millers', 10, 10, { variable: 'Last Name', layout: layoutGlyphText(font, 'Millers', 8, 10, 10) })
+  .addVariableRow({ 'Last Name': 'McQuiston' })
+  .addVariableRow({ 'Last Name': 'Smith' }, 2)
+  .addCanvas()
+  .addPath('M0 0L10 0L10 10L0 10Z', 0, 0, 10, 10)
+  .toXsBytes();
+```
+
+To fill the variables of a file made in xTool Studio, use `setXsVariableRows(buffer, rows)`. xTool Studio lays out each row's text itself, so curved text stays curved.
+
 [Back to Top](#table-of-contents)
 
 ## Supported Machines
@@ -142,6 +158,7 @@ You can also pass a `MachineProfile` object or a plain device id string. A plain
 - Curved text built from scratch has not been checked against real xTool Studio output.
 - Multi-line curved text is not supported.
 - `.xcs` output has no processing-profile support.
+- xTool Studio variables are `.xs` only, text only, and based on a single sample file.
 
 [Back to Top](#table-of-contents)
 

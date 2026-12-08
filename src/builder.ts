@@ -1,12 +1,13 @@
 import type { CharJson, FontData, GlyphData } from './glyphs.js';
 import type { GlyphTextLayout } from './layout.js';
 import { buildXsArchive, type XsProcessingBinding } from './xs.js';
+import type { XsCanvasVariables, XsVariableRow } from './variables.js';
 import { XTOOL_MACHINES, type MachineProfile } from './machines.js';
 
 /**
  * Generates xTool Creative Space (.xcs) project files from scratch --
  * the "build" counterpart to `xcs.ts`'s read/substitute API. A
- * project is a canvas holding TEXT/PATH/BITMAP display objects plus a
+ * project is one or more canvases holding TEXT/PATH/BITMAP display objects plus a
  * few required top-level fields xTool Studio expects on load.
  *
  * Ported from `maker-toolkit`'s `apps/desktop/src/shared/xcs/generator.ts`
@@ -215,17 +216,25 @@ export interface XCSFile {
   projectTraceID: string;
 }
 
+/** One canvas being built, with everything `.add*()` calls accumulate on it. */
+interface CanvasState {
+  canvas: Canvas;
+  displays: DisplayObject[];
+  layers: Map<string, Layer>;
+  /** Native xTool Studio variables (`.xs`-only) -- see src/variables.ts. */
+  variables: XsCanvasVariables;
+}
+
 export class XCSGenerator {
-  private canvasId: string;
-  private canvas: Canvas;
-  private displays: DisplayObject[] = [];
-  private layers: Map<string, Layer> = new Map();
+  private canvases: CanvasState[] = [];
+  /** The canvas `.add*()` calls currently target: the last one added. */
+  private current!: CanvasState;
   private options: Required<Omit<XCSGeneratorOptions, 'deviceId'>> & { deviceId: string };
   /** From `XTOOL_MACHINES`/a supplied `MachineProfile`; `deviceId` itself when the machine isn't known. */
   private extName: string;
   /** `.xs`-only; unset when the machine's real `deviceCode` isn't verified (see `src/machines.ts`). */
   private deviceCode: string | undefined;
-  /** Keyed by `JSON.stringify([processingType, values])` to merge displays sharing identical settings into one profile. */
+  /** Keyed by `JSON.stringify([canvasId, processingType, values])` to merge a canvas's displays sharing identical settings into one binding. */
   private processingBindings: Map<string, XsProcessingBinding> = new Map();
 
   constructor(options: XCSGeneratorOptions = {}) {
@@ -243,11 +252,55 @@ export class XCSGenerator {
       canvasHeight: options.canvasHeight || 400,
     };
 
-    this.canvasId = this.generateUUID();
-    this.canvas = this.createCanvas();
+    this.addCanvas();
+  }
+
+  /**
+   * Starts a new canvas and makes it the target of every following
+   * `.addText()`/`.addPath()`/`.addBitmap()`/`.addLayer()`/
+   * `.addVariableRow()` call. The generator starts with one canvas
+   * already, so call this only for the second canvas onwards. Each
+   * canvas gets the same default cyan layer. `title` defaults to
+   * `"{panel}<n>"`, the placeholder xTool Studio itself stores for
+   * "Canvas <n>". The first canvas stays the project's active one.
+   */
+  addCanvas(title?: string): this {
+    const id = this.generateUUID();
+    this.current = {
+      canvas: this.createCanvas(id, title ?? `{panel}${this.canvases.length + 1}`),
+      displays: [],
+      layers: new Map(),
+      variables: { canvasId: id, variables: [], rows: [] },
+    };
+    this.canvases.push(this.current);
 
     // Add default cyan layer
     this.addLayer('#00befe', '{Cyan}', 1);
+    return this;
+  }
+
+  /**
+   * Adds a data row for the current canvas's native variables (see
+   * `.addText()`'s `variable` option): `values` maps variable name to
+   * that row's text, `repeat` is how many copies to make. A variable
+   * left out of `values` gets its display's own text. With no rows
+   * added, one row of each display's own text is written. `.xs`-only.
+   */
+  addVariableRow(values: Record<string, string>, repeat = 1): this {
+    const { variables, rows } = this.current.variables;
+    for (const name of Object.keys(values)) {
+      if (!variables.some((variable) => variable.name === name)) {
+        throw new Error(
+          `Cannot add variable row: "${name}" is not a variable on the current canvas. ` +
+            'Add the text with a `variable` option first.'
+        );
+      }
+    }
+    if (!Number.isInteger(repeat) || repeat < 1) {
+      throw new Error(`Variable row repeat count must be a positive integer, got ${repeat}.`);
+    }
+    rows.push({ values, repeat } satisfies XsVariableRow);
+    return this;
   }
 
   /** Looks `deviceId` up in `XTOOL_MACHINES` by name, passes a supplied `MachineProfile` through, or returns `undefined` for a raw/unknown device id (including the "no option given" default of `"P2S"`). */
@@ -279,11 +332,29 @@ export class XCSGenerator {
       angle: number;
       layout: GlyphTextLayout;
       processing: Processing;
+      /**
+       * Makes this text a native xTool Studio variable with this
+       * name, filled per data row (see `.addVariableRow()`) by xTool
+       * Studio itself at batch time. Names are unique per canvas.
+       * Only affects `.toXsBytes()` output -- see src/variables.ts.
+       */
+      variable: string;
     }> = {},
   ): this {
+    const { variables } = this.current.variables;
+    if (options.variable !== undefined) {
+      if (options.variable === '') throw new Error('Variable name must not be empty.');
+      if (variables.some((variable) => variable.name === options.variable)) {
+        throw new Error(`Variable "${options.variable}" already exists on the current canvas.`);
+      }
+    }
+
     const textObj = this.createTextObject(text, x, y, options);
-    this.displays.push(textObj);
+    this.current.displays.push(textObj);
     this.registerProcessing(textObj.id, options.processing);
+    if (options.variable !== undefined) {
+      variables.push({ name: options.variable, displayId: textObj.id });
+    }
     return this;
   }
 
@@ -306,7 +377,7 @@ export class XCSGenerator {
     }> = {},
   ): this {
     const pathObj = this.createPathObject(pathData, x, y, width, height, options);
-    this.displays.push(pathObj);
+    this.current.displays.push(pathObj);
     this.registerProcessing(pathObj.id, options.processing);
     return this;
   }
@@ -345,7 +416,7 @@ export class XCSGenerator {
       offsetY: y,
       lockRatio: true,
       isClosePath: false,
-      zOrder: this.displays.length,
+      zOrder: this.current.displays.length,
       groupTag: this.generateUUID(),
       layerTag: layerColor,
       layerColor,
@@ -400,16 +471,16 @@ export class XCSGenerator {
       isGray: false,
       opacity: 1,
     };
-    this.displays.push(bitmap);
+    this.current.displays.push(bitmap);
     this.registerProcessing(bitmap.id, options.processing);
     return this;
   }
 
   /**
-   * Add a layer to the canvas
+   * Add a layer to the current canvas
    */
   addLayer(color: string, name: string, order: number): this {
-    this.layers.set(color, {
+    this.current.layers.set(color, {
       name,
       order,
       visible: true,
@@ -421,15 +492,17 @@ export class XCSGenerator {
    * Generate the complete XCS file
    */
   generate(): XCSFile {
-    // Update canvas with displays
-    this.canvas.displays = this.displays;
-    this.canvas.layerData = Object.fromEntries(this.layers);
+    // Update each canvas with its displays
+    for (const state of this.canvases) {
+      state.canvas.displays = state.displays;
+      state.canvas.layerData = Object.fromEntries(state.layers);
+    }
 
     const now = Date.now();
 
     return {
-      canvasId: this.canvasId,
-      canvas: [this.canvas],
+      canvasId: this.canvases[0].canvas.id,
+      canvas: this.canvases.map((state) => state.canvas),
       extId: this.options.deviceId,
       extName: this.extName,
       device: {
@@ -483,7 +556,8 @@ export class XCSGenerator {
     return buildXsArchive(
       this.generate(),
       Array.from(this.processingBindings.values()),
-      this.deviceCode
+      this.deviceCode,
+      this.canvases.map((state) => state.variables)
     );
   }
 
@@ -491,7 +565,8 @@ export class XCSGenerator {
   private registerProcessing(displayId: string, processing: Processing | undefined): void {
     if (!processing) return;
 
-    const key = JSON.stringify([processing.processingType, processing.values]);
+    const canvasId = this.current.canvas.id;
+    const key = JSON.stringify([canvasId, processing.processingType, processing.values]);
     const existing = this.processingBindings.get(key);
     if (existing) {
       existing.displayIds.push(displayId);
@@ -502,13 +577,14 @@ export class XCSGenerator {
       processingType: processing.processingType,
       values: processing.values,
       displayIds: [displayId],
+      canvasId,
     });
   }
 
-  private createCanvas(): Canvas {
+  private createCanvas(id: string, title: string): Canvas {
     return {
-      id: this.canvasId,
-      title: '{panel}1',
+      id,
+      title,
       layerData: {},
       groupData: {},
       displays: [],
@@ -580,7 +656,7 @@ export class XCSGenerator {
       offsetY: layout ? anchorY : anchorY + height,
       lockRatio: true,
       isClosePath: true,
-      zOrder: this.displays.length + 1,
+      zOrder: this.current.displays.length + 1,
       groupTag: this.generateUUID(),
       layerTag: layerColor,
       layerColor,
@@ -679,7 +755,7 @@ export class XCSGenerator {
       offsetY: y,
       lockRatio: true,
       isClosePath: true,
-      zOrder: this.displays.length,
+      zOrder: this.current.displays.length,
       groupTag: this.generateUUID(),
       layerTag: layerColor,
       layerColor,
