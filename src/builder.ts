@@ -261,8 +261,9 @@ export class XCSGenerator {
    * `.addVariableRow()` call. The generator starts with one canvas
    * already, so call this only for the second canvas onwards. Each
    * canvas gets the same default cyan layer. `title` defaults to
-   * `"{panel}<n>"`, the placeholder xTool Studio itself stores for
-   * "Canvas <n>". The first canvas stays the project's active one.
+   * `"{panel}<n>"`, the placeholder title real xTool Studio files
+   * store for their canvases. The first canvas stays the project's
+   * active one.
    */
   addCanvas(title?: string): this {
     const id = this.generateUUID();
