@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Documentation only**: `API.md`'s `buildXsArchive` section now lists all four arguments,
+  and the `.addCanvas()` default title no longer claims how xTool Studio displays it.
+
 [Back to Top](#changelog)
 
 ## [0.9.0] - 2026-12-08

@@ -2,7 +2,7 @@
 
 [Back to README](./README.md)
 
-| [`assertXcsFormat(buffer: ArrayBuffer): void`](#assertxcsformatbuffer-arraybuffer-void) | [`readXcsFile(buffer: ArrayBuffer): string`](#readxcsfilebuffer-arraybuffer-string) | [`extractXcsTokens(buffer: ArrayBuffer): string[]`](#extractxcstokensbuffer-arraybuffer-string) | [`renderXcsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxcsfilebuffer-variables-values-fonts-uint8array) | [`XcsVariable`](#xcsvariable) | [`.xs` (v2 workspace) format](#xs-v2-workspace-format) | [`assertXsFormat(buffer: ArrayBuffer): void`](#assertxsformatbuffer-arraybuffer-void) | [`extractXsTokens(buffer: ArrayBuffer): string[]`](#extractxstokensbuffer-arraybuffer-string) | [`renderXsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxsfilebuffer-variables-values-fonts-uint8array) | [`buildXsArchive(file: XCSFile): Uint8Array`](#buildxsarchivefile-xcsfile-uint8array) | [`extractXsVariables(buffer: ArrayBuffer): XsCanvasVariableData[]`](#extractxsvariablesbuffer-arraybuffer-xscanvasvariabledata) | [`setXsVariableRows(buffer, rows): Uint8Array`](#setxsvariablerowsbuffer-rows-uint8array) | [`loadFont(buffer: ArrayBuffer)` / `loadDefaultFont()` / `layoutText(font, text, originX, originY)`](#loadfontbuffer-arraybuffer--loaddefaultfont--layouttextfont-text-originx-originy) | [Building (`src/builder.ts`, `src/layout.ts`, `src/machines.ts`)](#building-srcbuilderts-srclayoutts-srcmachinests) |
+| [`assertXcsFormat(buffer: ArrayBuffer): void`](#assertxcsformatbuffer-arraybuffer-void) | [`readXcsFile(buffer: ArrayBuffer): string`](#readxcsfilebuffer-arraybuffer-string) | [`extractXcsTokens(buffer: ArrayBuffer): string[]`](#extractxcstokensbuffer-arraybuffer-string) | [`renderXcsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxcsfilebuffer-variables-values-fonts-uint8array) | [`XcsVariable`](#xcsvariable) | [`.xs` (v2 workspace) format](#xs-v2-workspace-format) | [`assertXsFormat(buffer: ArrayBuffer): void`](#assertxsformatbuffer-arraybuffer-void) | [`extractXsTokens(buffer: ArrayBuffer): string[]`](#extractxstokensbuffer-arraybuffer-string) | [`renderXsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxsfilebuffer-variables-values-fonts-uint8array) | [`buildXsArchive(file, processingBindings?, deviceCode?, variables?): Uint8Array`](#buildxsarchivefile-processingbindings-devicecode-variables-uint8array) | [`extractXsVariables(buffer: ArrayBuffer): XsCanvasVariableData[]`](#extractxsvariablesbuffer-arraybuffer-xscanvasvariabledata) | [`setXsVariableRows(buffer, rows): Uint8Array`](#setxsvariablerowsbuffer-rows-uint8array) | [`loadFont(buffer: ArrayBuffer)` / `loadDefaultFont()` / `layoutText(font, text, originX, originY)`](#loadfontbuffer-arraybuffer--loaddefaultfont--layouttextfont-text-originx-originy) | [Building (`src/builder.ts`, `src/layout.ts`, `src/machines.ts`)](#building-srcbuilderts-srclayoutts-srcmachinests) |
 
 ## `assertXcsFormat(buffer: ArrayBuffer): void`
 
@@ -74,9 +74,16 @@ Same substitution and glyph-regeneration behavior as `renderXcsFile` (see above 
 
 [Back to Top](#api-reference)
 
-## `buildXsArchive(file: XCSFile): Uint8Array`
+## `buildXsArchive(file, processingBindings?, deviceCode?, variables?): Uint8Array`
 
-Packages an already-`generate()`d project (see Building, below) into a `.xs` v2 ZIP archive. You won't normally call this directly — use `XCSGenerator.toXsBytes()` instead, which calls it for you.
+Packages an already-`generate()`d project (see Building, below) into a `.xs` v2 ZIP archive, writing every canvas in `file.canvas`. You won't normally call this directly — use `XCSGenerator.toXsBytes()` instead, which calls it for you and fills in the optional arguments:
+
+| Argument | Type | Purpose |
+|----------|------|---------|
+| `file` | `XCSFile` | The project from `.generate()`. |
+| `processingBindings` | `XsProcessingBinding[]` (default `[]`) | Power/speed settings: `{ processingType, values, displayIds, canvasId? }`. `canvasId` defaults to the first canvas. Identical settings share one profile. |
+| `deviceCode` | `string` (default `file.device.id`) | The machine's device code, e.g. `"ZY013"` for a P2S. |
+| `variables` | `XsCanvasVariables[]` (default `[]`) | Native xTool Studio variables per canvas: `{ canvasId, variables: [{ name, displayId }], rows }`. See `extractXsVariables` below. |
 
 [Back to Top](#api-reference)
 
@@ -110,7 +117,7 @@ Lower-level glyph-extraction primitives everything else in this library is built
 | `.addPath(pathData, x, y, width, height, options?)` | A `PATH` display from SVG path data. |
 | `.addBitmap(pngBase64, x, y, widthMm, heightMm, originWidthPx, originHeightPx, options?)` | An embedded PNG, physically sized in mm. |
 | `.addLayer(color, name, order)` | A named, colored layer on the current canvas (one `#00befe` "Cyan" layer exists by default on every canvas). |
-| `.addCanvas(title?)` | Another canvas. Every following `.add*()` call targets it; the first canvas stays the active one. `title` defaults to `"{panel}<n>"`, which xTool Studio shows as "Canvas n". |
+| `.addCanvas(title?)` | Another canvas. Every following `.add*()` call targets it; the first canvas stays the active one. `title` defaults to `"{panel}<n>"`, the placeholder title real xTool Studio files store for their canvases. |
 | `.addVariableRow(values, repeat?)` | A data row for the current canvas's native variables (see below). `.xs` only. |
 
 `.addText()` also accepts `variable: 'Name'`, which makes that text a native xTool Studio variable (see `extractXsVariables` above). Add rows with `.addVariableRow({ Name: 'value' }, repeat?)`; with no rows, one row holding the text's own value is written. Names are unique per canvas. This only affects `.toXsBytes()` output.
