@@ -105,12 +105,38 @@ All functions accept plain `ArrayBuffer` and return browser-compatible types. No
 | `renderXcsFile` | `(buffer: ArrayBuffer, variables: XcsVariable[], values: Record<string, string>, fonts?: Record<string, ArrayBuffer>): Uint8Array` | Substitutes tokens in TEXT displays and returns the modified file as a UTF-8 Uint8Array. Whenever a display's text changes, its `charJSONs`/`fontData.glyphData` are regenerated with real glyph outlines (see `src/glyphs.ts`) instead of xTool Studio silently reusing whatever stale glyph shapes were already on disk. `fonts` supplies real font bytes keyed by `style.fontFamily`; unsupplied families fall back to a bundled default (Arimo, Apache-2.0, metric-compatible with Arial). |
 | `assertXsFormat` | `(buffer: ArrayBuffer): void` | Validates the buffer is a ZIP with a `.format` entry equal to `"v2"` and a `project.json` entry; throws otherwise |
 | `extractXsTokens` | `(buffer: ArrayBuffer): string[]` | Same as `extractXcsTokens`, scanning every `displays-<chunkIndex>.json` chunk instead of a single `canvas` array |
+| `extractXsVariables` | `(buffer: ArrayBuffer): XsCanvasVariableData[]` | Reads xTool Studio's native variables and data rows, one entry per canvas that defines any (see "Native Variables" below). Unrelated to `{{token}}`s |
+| `setXsVariableRows` | `(buffer: ArrayBuffer, rows: XsVariableRow[]): Uint8Array` | Replaces the native variables' data rows. Only the affected `canvases/<canvasId>.json` entries change; no glyph regeneration |
 | `renderXsFile` | `(buffer: ArrayBuffer, variables: XcsVariable[], values: Record<string, string>, fonts?: Record<string, ArrayBuffer>): Uint8Array` | Same substitution/regeneration behavior as `renderXcsFile`, applied per displays chunk, then re-zipped via `fflate`. Every archive entry other than the modified chunks passes through byte-for-byte unchanged (verified in `src/xs.test.ts`). |
 
 `XcsVariable`: `{ token: string; defaultValue?: string }` — `token` is the name without braces.
 
 There's no `.xs` equivalent to `readXcsFile`: an `.xs` archive has no single JSON document to
 decode and return as a string.
+
+## Native Variables (`src/variables.ts`)
+
+xTool Studio's own "Variable Design" batch feature, `.xs` only -- a different mechanism from
+this package's `{{token}}` substitution. xTool Studio stores variable definitions and data rows
+and does the substitution/re-layout itself at batch time, so nothing here regenerates glyphs,
+and an already-curved TEXT display keeps its curve (sidestepping the curved-text Open Issue).
+
+Reverse-engineered from **one** real v1.11.9 export (`Millers-ornament-tree.xs`: two canvases,
+one TEXT variable, one row, repeat 1). That file isn't in `xs_samples/`; `src/variables.test.ts`
+embeds its exact `batchData` instead. Format, per `src/variables.ts`'s doc comment:
+
+- `canvases/<canvasId>.json` gains `batchData`: `entryType` (`"VARIABLE_DESIGN"` with
+  variables, else `"BATCH_TEMPLATE"` with just `bindings: []`), `varList` (`{ id, name, type,
+  attr }`; `id` equals the bound display's id), `bindings` (`{ columnId, displayId,
+  instanceOrder, createdAt }`), `importData` (rows -> cells with `sourceData.text`), and
+  `rowRepeatCounts`.
+- The bound TEXT display's `customData` gains `varID`/`varInstanceOrder`/`varCreatedAt`, plus
+  the same three under `batchTemplateVarBinding`. Its `text`/`charJSONs` keep the design text.
+
+v1.7.30 exports (all of `xs_samples/`) have no `batchData` at all, so generated archives only
+write it when some canvas has a variable. That v1.11.9 export also has
+`project.json`'s `schemaMeta.schemaVersion: "2.1.0"` and a `meta/persistence-meta.json` entry
+(`buildXsArchive` already writes both).
 
 ## Glyph Extraction (`src/glyphs.ts`)
 
@@ -211,8 +237,20 @@ circular arc — new; see below).
 `XCSGenerator.toXsBytes()` (`src/xs.ts`'s `buildXsArchive`, called on the same `generate()`
 output as `toBytes()`) exports the built project as a `.xs` v2 archive instead of `.xcs`. Display
 objects carry over completely unchanged -- only the container (`project.json`/`profiles.json`/
-`devices/`/`canvases/`, see "XS File Format" above) is synthesized fresh, always as a single
-canvas in a single `displays-0.json` chunk.
+`devices/`/`canvases/`, see "XS File Format" above) is synthesized fresh, each canvas as a
+single `displays-0.json` chunk.
+
+**Multiple canvases:** the generator starts with one canvas; `.addCanvas(title?)` starts another
+and makes it the target of every following `.add*()` call (per-canvas displays, layers,
+variables). The first canvas stays active (`canvasId`/`activeCanvasId`). Both `.toBytes()` and
+`.toXsBytes()` write every canvas. In `.xs` output, identical `processing` settings share one
+`profiles.json` entry across canvases, each canvas listing it in its own `profileRefs` with its
+own binding -- verified against the two-canvas v1.11.9 export noted under "Native Variables".
+
+**Native variables:** `.addText(..., { variable: 'Name' })` plus `.addVariableRow(values,
+repeat?)` write "Native Variables" data (above) into `.toXsBytes()` output only -- `.toBytes()`
+ignores them, as xTool Studio stopped saving `.xcs` before the feature existed. With no rows
+added, one row of each bound display's own text is written (zero rows is unobserved).
 
 Pass `processing: { processingType, values }` to `.addText()`/`.addPath()`/`.addBitmap()`'s
 options to set that display's power/speed/etc. (only `.toXsBytes()` output -- `.xcs`'s per-display
@@ -284,6 +322,11 @@ comment.
 - **Multi-line curved text** is not supported (single line only) — this matches typical
   curved-text editors' own behavior (multi-line curved text is usually flattened to one line
   too), not a gap specific to this library.
+- **Native variables rest on a single sample.** Unobserved and therefore unsupported: non-TEXT
+  variable types (`setXsVariableRows` throws on them), one variable bound to several displays,
+  `attr` values other than `autoWidth`, and files with more than one row. A second export
+  covering those would let this be verified/extended. Nothing generated has been opened in
+  xTool Studio yet.
 - **`.xcs` generation has no processing-profile support.** `.addText()`/`.addPath()`/
   `.addBitmap()`'s `processing` option (see "Generation API" above) only affects `.toXsBytes()`
   output. `.xcs` embeds per-display processing data in a much more complex, less-documented

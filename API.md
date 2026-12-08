@@ -2,7 +2,7 @@
 
 [Back to README](./README.md)
 
-| [`assertXcsFormat(buffer: ArrayBuffer): void`](#assertxcsformatbuffer-arraybuffer-void) | [`readXcsFile(buffer: ArrayBuffer): string`](#readxcsfilebuffer-arraybuffer-string) | [`extractXcsTokens(buffer: ArrayBuffer): string[]`](#extractxcstokensbuffer-arraybuffer-string) | [`renderXcsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxcsfilebuffer-variables-values-fonts-uint8array) | [`XcsVariable`](#xcsvariable) | [`.xs` (v2 workspace) format](#xs-v2-workspace-format) | [`assertXsFormat(buffer: ArrayBuffer): void`](#assertxsformatbuffer-arraybuffer-void) | [`extractXsTokens(buffer: ArrayBuffer): string[]`](#extractxstokensbuffer-arraybuffer-string) | [`renderXsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxsfilebuffer-variables-values-fonts-uint8array) | [`buildXsArchive(file: XCSFile): Uint8Array`](#buildxsarchivefile-xcsfile-uint8array) | [`loadFont(buffer: ArrayBuffer)` / `loadDefaultFont()` / `layoutText(font, text, originX, originY)`](#loadfontbuffer-arraybuffer--loaddefaultfont--layouttextfont-text-originx-originy) | [Building (`src/builder.ts`, `src/layout.ts`, `src/machines.ts`)](#building-srcbuilderts-srclayoutts-srcmachinests) |
+| [`assertXcsFormat(buffer: ArrayBuffer): void`](#assertxcsformatbuffer-arraybuffer-void) | [`readXcsFile(buffer: ArrayBuffer): string`](#readxcsfilebuffer-arraybuffer-string) | [`extractXcsTokens(buffer: ArrayBuffer): string[]`](#extractxcstokensbuffer-arraybuffer-string) | [`renderXcsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxcsfilebuffer-variables-values-fonts-uint8array) | [`XcsVariable`](#xcsvariable) | [`.xs` (v2 workspace) format](#xs-v2-workspace-format) | [`assertXsFormat(buffer: ArrayBuffer): void`](#assertxsformatbuffer-arraybuffer-void) | [`extractXsTokens(buffer: ArrayBuffer): string[]`](#extractxstokensbuffer-arraybuffer-string) | [`renderXsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxsfilebuffer-variables-values-fonts-uint8array) | [`buildXsArchive(file: XCSFile): Uint8Array`](#buildxsarchivefile-xcsfile-uint8array) | [`extractXsVariables(buffer: ArrayBuffer): XsCanvasVariableData[]`](#extractxsvariablesbuffer-arraybuffer-xscanvasvariabledata) | [`setXsVariableRows(buffer, rows): Uint8Array`](#setxsvariablerowsbuffer-rows-uint8array) | [`loadFont(buffer: ArrayBuffer)` / `loadDefaultFont()` / `layoutText(font, text, originX, originY)`](#loadfontbuffer-arraybuffer--loaddefaultfont--layouttextfont-text-originx-originy) | [Building (`src/builder.ts`, `src/layout.ts`, `src/machines.ts`)](#building-srcbuilderts-srclayoutts-srcmachinests) |
 
 ## `assertXcsFormat(buffer: ArrayBuffer): void`
 
@@ -80,6 +80,20 @@ Packages an already-`generate()`d project (see Building, below) into a `.xs` v2 
 
 [Back to Top](#api-reference)
 
+## `extractXsVariables(buffer: ArrayBuffer): XsCanvasVariableData[]`
+
+Reads xTool Studio's native variables ("Variable Design") from a `.xs` file. These are separate from `{{token}}` placeholders: xTool Studio stores a named variable bound to a text object, plus data rows, and fills the text itself at batch time. Returns one entry per canvas that has variables: `{ canvasId, variables: [{ id, name, type, displayIds }], rows: [{ values, repeat }] }`, where each row's `values` is keyed by variable name. Returns `[]` when the file has none.
+
+[Back to Top](#api-reference)
+
+## `setXsVariableRows(buffer, rows): Uint8Array`
+
+Replaces the data rows of a `.xs` file's native variables. `rows` is `Array<{ values: Record<string, string>; repeat?: number }>`, with `values` keyed by variable name and `repeat` (default 1) the number of copies. A variable a row leaves out gets its text object's current text. The design itself is not touched, so no glyphs are regenerated and curved text keeps its curve; every archive entry other than the affected `canvases/<canvasId>.json` files is passed through byte-for-byte unchanged.
+
+Throws if the file has no variables, if a row names a variable the file doesn't define, or if a canvas has a non-text variable. Reverse-engineered from a single xTool Studio v1.11.9 export, so check the result in xTool Studio.
+
+[Back to Top](#api-reference)
+
 ## `loadFont(buffer: ArrayBuffer)` / `loadDefaultFont()` / `layoutText(font, text, originX, originY)`
 
 Lower-level glyph-extraction primitives everything else in this library is built on, exported for direct use. See `src/glyphs.ts` for the exact xTool JSON conventions these were reverse-engineered against.
@@ -95,7 +109,11 @@ Lower-level glyph-extraction primitives everything else in this library is built
 | `.addText(text, x, y, options?)` | A `TEXT` display. Pass `options.layout` (see below) for real glyph outlines — without it, text renders as placeholder blocks in xTool Studio. |
 | `.addPath(pathData, x, y, width, height, options?)` | A `PATH` display from SVG path data. |
 | `.addBitmap(pngBase64, x, y, widthMm, heightMm, originWidthPx, originHeightPx, options?)` | An embedded PNG, physically sized in mm. |
-| `.addLayer(color, name, order)` | A named, colored layer (one `#00befe` "Cyan" layer exists by default). |
+| `.addLayer(color, name, order)` | A named, colored layer on the current canvas (one `#00befe` "Cyan" layer exists by default on every canvas). |
+| `.addCanvas(title?)` | Another canvas. Every following `.add*()` call targets it; the first canvas stays the active one. `title` defaults to `"{panel}<n>"`, which xTool Studio shows as "Canvas n". |
+| `.addVariableRow(values, repeat?)` | A data row for the current canvas's native variables (see below). `.xs` only. |
+
+`.addText()` also accepts `variable: 'Name'`, which makes that text a native xTool Studio variable (see `extractXsVariables` above). Add rows with `.addVariableRow({ Name: 'value' }, repeat?)`; with no rows, one row holding the text's own value is written. Names are unique per canvas. This only affects `.toXsBytes()` output.
 
 `.addText()`/`.addPath()`/`.addBitmap()` all also accept a `processing: { processingType, values }` option — see "Building a project from scratch" in the [README](./README.md); it only affects `.toXsBytes()` output.
 

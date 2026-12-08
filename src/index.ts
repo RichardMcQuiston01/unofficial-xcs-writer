@@ -1,7 +1,21 @@
 export type { XcsVariable, XcsProject, XcsCanvas, XcsDisplay, XsDisplaysChunk } from './types.js';
 export { assertXcsFormat, readXcsFile, extractXcsTokens, renderXcsFile } from './xcs.js';
-export { assertXsFormat, extractXsTokens, renderXsFile, buildXsArchive } from './xs.js';
+export {
+  assertXsFormat,
+  extractXsTokens,
+  renderXsFile,
+  buildXsArchive,
+  extractXsVariables,
+  setXsVariableRows,
+} from './xs.js';
 export type { XsProcessingBinding } from './xs.js';
+export type {
+  XsVariableRow,
+  XsVariableDefinition,
+  XsCanvasVariables,
+  XsVariableInfo,
+  XsCanvasVariableData,
+} from './variables.js';
 export type {
   GlyphBBox,
   GlyphData,
