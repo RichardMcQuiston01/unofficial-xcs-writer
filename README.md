@@ -7,7 +7,7 @@
 
 ## Table of Contents
 
-| [Overview](#overview) | [Features](#features) | [Getting Started](#getting-started) | [Supported Machines](#supported-machines) | [Known Limitations](#known-limitations) | [More Information](#more-information) | [Development](#development) | [Buy Me a Coffee](#buy-me-a-coffee) | [License](#license) | [Copyright](#copyright) |
+| [Overview](#overview) | [Features](#features) | [Getting Started](#getting-started) | [Supported Machines](#supported-machines) | [Supported Materials](#supported-materials) | [Known Limitations](#known-limitations) | [More Information](#more-information) | [Development](#development) | [Buy Me a Coffee](#buy-me-a-coffee) | [License](#license) | [Copyright](#copyright) |
 
 ## Overview
 
@@ -27,6 +27,7 @@ The library uses no framework, no DOM, and no Node.js-only features. It works in
 - Save the project as `.xcs` or `.xs`.
 - Pick a target machine from a list of 13 xTool devices.
 - Set power and speed for each object in `.xs` output.
+- Pick a material for each canvas in `.xs` output from a list of 11 xTool materials.
 - Build projects with more than one canvas.
 - Read, create, and fill xTool Studio's own variables (Variable Design) in `.xs` files.
 
@@ -152,6 +153,34 @@ You can also pass a `MachineProfile` object or a plain device id string. A plain
 
 [Back to Top](#table-of-contents)
 
+## Supported Materials
+
+Call `.setMaterial(name, thickness?)` to select a canvas's material in `.xs` output. Pass one of these names exactly as written. The thickness is in mm and defaults to the value shown.
+
+| Name | Default thickness |
+|---|---|
+| `1/8"(3mm) Birch Plywood` | 3 |
+| `1/8"(3mm) Black Acrylic` | 3 |
+| `1/8"(3mm) Clear Transparent Acrylic` | 3 |
+| `Black PU Leather` | 1 |
+| `Black Silicone` | 2.3 |
+| `Blue Denim` | 5 |
+| `Clear Soda-Lime Glass` | 4 |
+| `Grey Laser Engraving Rubber Sheet` | 2.3 |
+| `Red Cardstock-9oz(300g)` | 1 |
+| `Silver Anodized Aluminum` | 1 |
+| `Square Rock Coaster` | 5 |
+
+```ts
+createXCS('P2S').setMaterial('1/8"(3mm) Birch Plywood').addPath(/* ... */).toXsBytes();
+```
+
+`Object.keys(XTOOL_MATERIALS)` gives this list in code. For any other material, pass a `MaterialProfile` object with xTool's numeric id.
+
+Choosing a material only labels the canvas. It does not apply xTool's recommended power and speed for that material, so set those with the `processing` option or in xTool Studio.
+
+[Back to Top](#table-of-contents)
+
 ## Known Limitations
 
 - New text on an already curved text object is laid out straight.
@@ -159,6 +188,7 @@ You can also pass a `MachineProfile` object or a plain device id string. A plain
 - Multi-line curved text is not supported.
 - `.xcs` output has no processing-profile support.
 - xTool Studio variables are `.xs` only, text only, and based on a single sample file.
+- Materials are `.xs` only, were all read from P2S files, and do not bring xTool's recommended settings with them.
 
 [Back to Top](#table-of-contents)
 

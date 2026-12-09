@@ -205,7 +205,7 @@ manual testing. Each has a matching `.png` screenshot showing how it looks in xT
 - `Shapes.xcs` — basic geometry only (RECT, CIRCLE, REGULAR_POLYGON), no text
 - `ImageAndCut.xcs` — BITMAP displays with large embedded base64 PNG data
 
-`xs_samples/` contains real xTool Studio v1.7.30 `.xs` exports, used by `src/xs.test.ts` and to
+`xs_samples/` contains real xTool Studio `.xs` exports (v1.7.30 unless noted), used by `src/xs.test.ts` and to
 verify `src/machines.ts`'s catalog:
 
 - `EditableText.xs` — one live TEXT display, `"Hello {{Name}}"`; the only sample with an
@@ -213,6 +213,9 @@ verify `src/machines.ts`'s catalog:
 - `MadeWithLoveEngraveable.xs`, `MadeWithLoveScoreAndCut.xs`, `BirthdaySign.xs` — real
   marketplace/purchased designs with their text already flattened to PATH outlines (typical for
   distributed craft files); `BirthdaySign.xs` also exercises the `vectors/svg/` dedup bucket
+- `Material_*.xs` (11 files) — one small P2S project (a single filled RECT) re-saved from
+  v1.11.9 once per material; the source for `src/materials.ts`'s catalog, read directly by
+  `src/materials.test.ts`
 - `EditableText_S1.xs`, `EditableText_P3.xs`, `EditableText_M2.xs`, `EditableText_F2UltraUV.xs`,
   `EditableText_F2.xs`, `EditableText_F2UltraSingle.xs`, `EditableText_F2Ultra.xs`,
   `EditableText_M1Ultra.xs`, `EditableText_F1.xs`, `EditableText_F1Lite.xs`,
@@ -303,6 +306,50 @@ doc comment. Extending this catalog further means adding another real `.xs` expo
 `devices/device-<id>.json` (or root `extId`/`extName` for `.xcs`) — see `src/machines.ts`'s doc
 comment.
 
+### Material catalog (`src/materials.ts`)
+
+`.setMaterial(material, thickness?)` selects the current canvas's material, `.xs` output only:
+a `XTOOL_MATERIALS` key (xTool's English display name, e.g. `'1/8"(3mm) Birch Plywood'`) or a
+`MaterialProfile` supplied directly. Unknown names throw. `thickness` (mm) defaults to the
+entry's own.
+
+A canvas's material is stored in `devices/device-<id>.json` in two places, both written:
+`processing[canvasId].modes.LASER_PLANE.data.material`/`.thickness` (`material: 0`,
+`thickness: null` when none is selected) and `customProjectData.materialNameMap[canvasId]`
+(`{ id, name: { <locale>: <display name> }, thickness? }`; `thickness` is present for some
+materials and absent for others, reproduced per entry as `nameMapThickness`).
+
+**Same never-guess rule as the machine catalog.** 11 entries, one per `xs_samples/Material_*.xs`
+(v1.11.9, P2S); `src/materials.test.ts` rebuilds the whole catalog from those files and asserts
+equality, so adding a material means adding its export and its entry together:
+
+| Key | id | thickness | Verified from |
+|-----|----|-----------|----------------|
+| `1/8"(3mm) Birch Plywood` | `1137` | `3` | `Material_3mm_Birch_Plywood.xs` |
+| `1/8"(3mm) Black Acrylic` | `970` | `3` | `Material_3mm_Black_Acrylic.xs` |
+| `1/8"(3mm) Clear Transparent Acrylic` | `886` | `3` | `Material_3mm_Clear_Transparent_Acrylic.xs` |
+| `Black PU Leather` | `1098` | `1` | `Material_1mm_Black_PU_Leather.xs` |
+| `Black Silicone` | `861` | `2.3` | `Material_2.3mm_Black_Sillicone.xs` |
+| `Blue Denim` | `1794` | `5` | `Material_5mm_Blue_Denim.xs` |
+| `Clear Soda-Lime Glass` | `2514` | `4` | `Material_4mm_Clear_Soda_Lime_Glass.xs` |
+| `Grey Laser Engraving Rubber Sheet` | `2038` | `2.3` | `Material_2.3mm_Gray_Laser_Engraving_Rubber_Sheet.xs` |
+| `Red Cardstock-9oz(300g)` | `2060` | `1` | `Material_1mm_Red_Cardstock_9oz.xs` |
+| `Silver Anodized Aluminum` | `4010` | `1` | `Material_Silver_Anodized_Aluminum.xs` |
+| `Square Rock Coaster` | `164` | `5` | `Material_5mm_Square_Rock_Coaster.xs` |
+
+Ids look machine-independent: Black Acrylic is `970` on the P2S sample and in
+`xcs_samples/Shapes.xcs` (F2 Ultra UV, named by `Shapes.png`). Two more ids are known only from
+`xcs_samples/` screenshots and are not cataloged for lack of a name map: `1` (1/8"(3mm) Basswood
+Plywood) and `1423` (1/8"(3mm) MDF Board).
+
+**Deliberately not written:** the material's recommended settings. Real exports store them as
+`patches` on the `LASER_PLANE` mode (`{ profileId, source: "material", material: { materialId,
+paramSchemeId, ... }, overrides: { power, speed, ... } }`, referenced by each binding's
+`patchIds`), plus material-specific `precautionCodes` and purifier values in `data`. They vary
+per material and processing type (and presumably machine), so a generated file's settings come
+only from the caller's `processing` option. A sample's `projectName` and patches on unused
+`shadowOf` bindings can be stale leftovers from an earlier save -- trust `materialNameMap`.
+
 ## Open Issues
 
 - **Curved-text substitution.** `renderXcsFile`'s glyph regeneration (existing-file
@@ -327,6 +374,9 @@ comment.
   `attr` values other than `autoWidth`, and files with more than one row. A second export
   covering those would let this be verified/extended. Nothing generated has been opened in
   xTool Studio yet.
+- **Materials are unverified in xTool Studio.** Whether a generated file shows the material's
+  name, and how Studio treats `processing` values with a material set but no `patches`, hasn't
+  been checked in the application yet. `.xcs` output ignores `setMaterial()` entirely.
 - **`.xcs` generation has no processing-profile support.** `.addText()`/`.addPath()`/
   `.addBitmap()`'s `processing` option (see "Generation API" above) only affects `.toXsBytes()`
   output. `.xcs` embeds per-display processing data in a much more complex, less-documented

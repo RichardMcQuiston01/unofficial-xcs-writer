@@ -8,7 +8,7 @@ export {
   extractXsVariables,
   setXsVariableRows,
 } from './xs.js';
-export type { XsProcessingBinding } from './xs.js';
+export type { XsProcessingBinding, XsCanvasMaterial } from './xs.js';
 export type {
   XsVariableRow,
   XsVariableDefinition,
@@ -52,3 +52,5 @@ export type {
 export { XCSGenerator, createXCS } from './builder.js';
 export type { MachineProfile } from './machines.js';
 export { XTOOL_MACHINES } from './machines.js';
+export type { MaterialProfile } from './materials.js';
+export { XTOOL_MATERIALS } from './materials.js';
