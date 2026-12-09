@@ -2,7 +2,7 @@
 
 [Back to README](./README.md)
 
-| [`assertXcsFormat(buffer: ArrayBuffer): void`](#assertxcsformatbuffer-arraybuffer-void) | [`readXcsFile(buffer: ArrayBuffer): string`](#readxcsfilebuffer-arraybuffer-string) | [`extractXcsTokens(buffer: ArrayBuffer): string[]`](#extractxcstokensbuffer-arraybuffer-string) | [`renderXcsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxcsfilebuffer-variables-values-fonts-uint8array) | [`XcsVariable`](#xcsvariable) | [`.xs` (v2 workspace) format](#xs-v2-workspace-format) | [`assertXsFormat(buffer: ArrayBuffer): void`](#assertxsformatbuffer-arraybuffer-void) | [`extractXsTokens(buffer: ArrayBuffer): string[]`](#extractxstokensbuffer-arraybuffer-string) | [`renderXsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxsfilebuffer-variables-values-fonts-uint8array) | [`buildXsArchive(file, processingBindings?, deviceCode?, variables?): Uint8Array`](#buildxsarchivefile-processingbindings-devicecode-variables-uint8array) | [`extractXsVariables(buffer: ArrayBuffer): XsCanvasVariableData[]`](#extractxsvariablesbuffer-arraybuffer-xscanvasvariabledata) | [`setXsVariableRows(buffer, rows): Uint8Array`](#setxsvariablerowsbuffer-rows-uint8array) | [`loadFont(buffer: ArrayBuffer)` / `loadDefaultFont()` / `layoutText(font, text, originX, originY)`](#loadfontbuffer-arraybuffer--loaddefaultfont--layouttextfont-text-originx-originy) | [Building (`src/builder.ts`, `src/layout.ts`, `src/machines.ts`)](#building-srcbuilderts-srclayoutts-srcmachinests) |
+| [`assertXcsFormat(buffer: ArrayBuffer): void`](#assertxcsformatbuffer-arraybuffer-void) | [`readXcsFile(buffer: ArrayBuffer): string`](#readxcsfilebuffer-arraybuffer-string) | [`extractXcsTokens(buffer: ArrayBuffer): string[]`](#extractxcstokensbuffer-arraybuffer-string) | [`renderXcsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxcsfilebuffer-variables-values-fonts-uint8array) | [`XcsVariable`](#xcsvariable) | [`.xs` (v2 workspace) format](#xs-v2-workspace-format) | [`assertXsFormat(buffer: ArrayBuffer): void`](#assertxsformatbuffer-arraybuffer-void) | [`extractXsTokens(buffer: ArrayBuffer): string[]`](#extractxstokensbuffer-arraybuffer-string) | [`renderXsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxsfilebuffer-variables-values-fonts-uint8array) | [`buildXsArchive(file, processingBindings?, deviceCode?, variables?, materials?): Uint8Array`](#buildxsarchivefile-processingbindings-devicecode-variables-materials-uint8array) | [`extractXsVariables(buffer: ArrayBuffer): XsCanvasVariableData[]`](#extractxsvariablesbuffer-arraybuffer-xscanvasvariabledata) | [`setXsVariableRows(buffer, rows): Uint8Array`](#setxsvariablerowsbuffer-rows-uint8array) | [`loadFont(buffer: ArrayBuffer)` / `loadDefaultFont()` / `layoutText(font, text, originX, originY)`](#loadfontbuffer-arraybuffer--loaddefaultfont--layouttextfont-text-originx-originy) | [Building (`src/builder.ts`, `src/layout.ts`, `src/machines.ts`)](#building-srcbuilderts-srclayoutts-srcmachinests) | [`XTOOL_MATERIALS` / `MaterialProfile`](#xtool_materials--materialprofile) |
 
 ## `assertXcsFormat(buffer: ArrayBuffer): void`
 
@@ -74,7 +74,7 @@ Same substitution and glyph-regeneration behavior as `renderXcsFile` (see above 
 
 [Back to Top](#api-reference)
 
-## `buildXsArchive(file, processingBindings?, deviceCode?, variables?): Uint8Array`
+## `buildXsArchive(file, processingBindings?, deviceCode?, variables?, materials?): Uint8Array`
 
 Packages an already-`generate()`d project (see Building, below) into a `.xs` v2 ZIP archive, writing every canvas in `file.canvas`. You won't normally call this directly — use `XCSGenerator.toXsBytes()` instead, which calls it for you and fills in the optional arguments:
 
@@ -84,6 +84,7 @@ Packages an already-`generate()`d project (see Building, below) into a `.xs` v2 
 | `processingBindings` | `XsProcessingBinding[]` (default `[]`) | Power/speed settings: `{ processingType, values, displayIds, canvasId? }`. `canvasId` defaults to the first canvas. Identical settings share one profile. |
 | `deviceCode` | `string` (default `file.device.id`) | The machine's device code, e.g. `"ZY013"` for a P2S. |
 | `variables` | `XsCanvasVariables[]` (default `[]`) | Native xTool Studio variables per canvas: `{ canvasId, variables: [{ name, displayId }], rows }`. See `extractXsVariables` below. |
+| `materials` | `XsCanvasMaterial[]` (default `[]`) | Selected material per canvas: `{ canvasId, material, thickness? }`. See `XTOOL_MATERIALS` below. |
 
 [Back to Top](#api-reference)
 
@@ -119,6 +120,7 @@ Lower-level glyph-extraction primitives everything else in this library is built
 | `.addLayer(color, name, order)` | A named, colored layer on the current canvas (one `#00befe` "Cyan" layer exists by default on every canvas). |
 | `.addCanvas(title?)` | Another canvas. Every following `.add*()` call targets it; the first canvas stays the active one. `title` defaults to `"{panel}<n>"`, the placeholder title real xTool Studio files store for their canvases. |
 | `.addVariableRow(values, repeat?)` | A data row for the current canvas's native variables (see below). `.xs` only. |
+| `.setMaterial(material, thickness?)` | The current canvas's material: an `XTOOL_MATERIALS` key or a `MaterialProfile` object. `thickness` is in mm and defaults to the material's own. `.xs` only. |
 
 `.addText()` also accepts `variable: 'Name'`, which makes that text a native xTool Studio variable (see `extractXsVariables` above). Add rows with `.addVariableRow({ Name: 'value' }, repeat?)`; with no rows, one row holding the text's own value is written. Names are unique per canvas. This only affects `.toXsBytes()` output.
 
@@ -135,6 +137,24 @@ Text layout — build the `layout` option for `.addText()` with one of:
 | `layoutCurvedGlyphText(font, text, emSizeMm, curveDeg, boxWidthMm, boxHeightMm, align?, letterSpacingMm?)` | Single-line, curved along an arc spanning `curveDeg` degrees across a `boxWidthMm`-wide box (positive arches the apex upward, negative bows it downward — same convention as SVG `<textPath>`/canvas curved-text editors). Multi-line curved text isn't supported (matches typical curved-text editors, which also flatten multi-line curved text to one line). **Not yet visually verified against real xTool Studio rendering** (there's no way to check outside the application itself) — the geometry is self-consistent and unit-tested, but treat curved output as best-effort until you've spot-checked it. |
 
 All three return `GlyphTextLayout | null` (`null` for empty/whitespace-only text). `translateGlyphLayout(layout, dxMm, dyMm)` cheaply shifts an already-built layout without relaying out the font.
+
+[Back to Top](#api-reference)
+
+## `XTOOL_MATERIALS` / `MaterialProfile`
+
+A catalog of xTool Studio materials for `.setMaterial()`, keyed by xTool's English display name (see "Supported Materials" in the [README](./README.md) for the list). Each entry is a `MaterialProfile`:
+
+```ts
+interface MaterialProfile {
+  name: string;                   // English display name, also the catalog key
+  id: number;                     // xTool's numeric material id
+  names: Record<string, string>;  // display name per locale code (en, de, ja, ...)
+  thickness: number;              // default thickness in mm
+  nameMapThickness?: number;      // thickness xTool stores beside the name, for some materials
+}
+```
+
+Pass your own `MaterialProfile` to `.setMaterial()` for a material that isn't listed. Every entry was read from a real xTool Studio v1.11.9 export saved on a P2S. Selecting a material labels the canvas; it does not apply xTool's recommended power and speed.
 
 [Back to Top](#api-reference)
 

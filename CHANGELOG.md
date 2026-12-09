@@ -11,7 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Material selection** (`.xs` only; see `src/materials.ts`): `XCSGenerator.setMaterial(material,
+  thickness?)` selects a canvas's material, and `XTOOL_MATERIALS` is a catalog of 11 materials
+  (id, display name in every locale, default thickness) read from new `xs_samples/Material_*.xs`
+  exports. A `MaterialProfile` object can be passed for any other material. This labels the
+  canvas; xTool's recommended power/speed for the material are not applied.
+
 ### Changed
+
+- `buildXsArchive` takes an optional fifth `materials` argument. Existing calls behave as before.
 
 - **Documentation only**: `API.md`'s `buildXsArchive` section now lists all four arguments,
   and the `.addCanvas()` default title no longer claims how xTool Studio displays it.

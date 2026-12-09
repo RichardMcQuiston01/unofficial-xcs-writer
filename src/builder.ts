@@ -1,8 +1,9 @@
 import type { CharJson, FontData, GlyphData } from './glyphs.js';
 import type { GlyphTextLayout } from './layout.js';
-import { buildXsArchive, type XsProcessingBinding } from './xs.js';
+import { buildXsArchive, type XsCanvasMaterial, type XsProcessingBinding } from './xs.js';
 import type { XsCanvasVariables, XsVariableRow } from './variables.js';
 import { XTOOL_MACHINES, type MachineProfile } from './machines.js';
+import { XTOOL_MATERIALS, type MaterialProfile } from './materials.js';
 
 /**
  * Generates xTool Creative Space (.xcs) project files from scratch --
@@ -223,6 +224,8 @@ interface CanvasState {
   layers: Map<string, Layer>;
   /** Native xTool Studio variables (`.xs`-only) -- see src/variables.ts. */
   variables: XsCanvasVariables;
+  /** Selected material (`.xs`-only) -- see src/materials.ts. */
+  material?: XsCanvasMaterial;
 }
 
 export class XCSGenerator {
@@ -277,6 +280,31 @@ export class XCSGenerator {
 
     // Add default cyan layer
     this.addLayer('#00befe', '{Cyan}', 1);
+    return this;
+  }
+
+  /**
+   * Selects the current canvas's material: an `XTOOL_MATERIALS` key
+   * (e.g. `'1/8"(3mm) Birch Plywood'`) or a `MaterialProfile` supplied
+   * directly for a material not in the catalog. `thickness` (mm)
+   * defaults to the material's own. This labels the canvas with the
+   * material in xTool Studio; it does not apply xTool's recommended
+   * power/speed for it -- those still come from each display's
+   * `processing` option. `.xs`-only, see src/materials.ts.
+   */
+  setMaterial(material: string | MaterialProfile, thickness?: number): this {
+    const profile = typeof material === 'string' ? XTOOL_MATERIALS[material] : material;
+    if (!profile) {
+      throw new Error(
+        `Unknown material "${String(material)}". Use a key of XTOOL_MATERIALS ` +
+          `(${Object.keys(XTOOL_MATERIALS).map((key) => `"${key}"`).join(', ')}) ` +
+          'or pass a MaterialProfile object.'
+      );
+    }
+    if (thickness !== undefined && !(Number.isFinite(thickness) && thickness > 0)) {
+      throw new Error(`Material thickness must be a positive number of mm, got ${thickness}.`);
+    }
+    this.current.material = { canvasId: this.current.canvas.id, material: profile, thickness };
     return this;
   }
 
@@ -558,7 +586,8 @@ export class XCSGenerator {
       this.generate(),
       Array.from(this.processingBindings.values()),
       this.deviceCode,
-      this.canvases.map((state) => state.variables)
+      this.canvases.map((state) => state.variables),
+      this.canvases.flatMap((state) => (state.material ? [state.material] : []))
     );
   }
 

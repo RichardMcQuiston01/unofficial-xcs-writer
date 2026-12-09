@@ -13,6 +13,7 @@ import {
   type XsCanvasVariables,
   type XsVariableRow,
 } from './variables.js';
+import type { MaterialProfile } from './materials.js';
 
 /**
  * `.xs` is xTool Studio's replacement for `.xcs`, introduced in xTool
@@ -216,6 +217,18 @@ export interface XsProcessingBinding {
   canvasId?: string;
 }
 
+/**
+ * The material selected on one canvas, destined for
+ * `devices/device-<id>.json` -- see src/materials.ts for the format
+ * and what is deliberately not written (recommended settings).
+ */
+export interface XsCanvasMaterial {
+  canvasId: string;
+  material: MaterialProfile;
+  /** Thickness in mm; `material.thickness` when omitted. */
+  thickness?: number;
+}
+
 function generateXsId(prefix: string): string {
   const uuid =
     typeof crypto !== 'undefined' && crypto.randomUUID
@@ -346,12 +359,19 @@ function coverResourceEntries(coverDataUrl: string): Record<string, Uint8Array> 
  * xTool Studio's native "Variable Design" data -- see src/variables.ts.
  * When no canvas has variables, no `batchData` is written at all, as
  * in exports from before that feature existed.
+ *
+ * `materials` (see `XCSGenerator.setMaterial`) sets a canvas's
+ * `material`/`thickness` and adds its `materialNameMap` entry -- see
+ * src/materials.ts. A canvas without one keeps `material: 0`,
+ * `thickness: null`, and when no canvas has one the device file gets
+ * no `customProjectData` at all, as before.
  */
 export function buildXsArchive(
   file: XCSFile,
   processingBindings: XsProcessingBinding[] = [],
   deviceCode: string = file.device.id,
-  variables: XsCanvasVariables[] = []
+  variables: XsCanvasVariables[] = [],
+  materials: XsCanvasMaterial[] = []
 ): Uint8Array {
   if (file.canvas.length === 0) {
     throw new Error('Cannot build a .xs archive from a project with no canvas.');
@@ -366,6 +386,19 @@ export function buildXsArchive(
     if (!canvasIds.includes(entry.canvasId)) {
       throw new Error(`Variables target canvas ${entry.canvasId}, which is not in the project.`);
     }
+  }
+
+  const materialNameMap: Record<string, unknown> = {};
+  for (const entry of materials) {
+    if (!canvasIds.includes(entry.canvasId)) {
+      throw new Error(`Material targets canvas ${entry.canvasId}, which is not in the project.`);
+    }
+    const { material } = entry;
+    materialNameMap[entry.canvasId] = {
+      id: material.id,
+      name: material.names,
+      ...(material.nameMapThickness !== undefined ? { thickness: material.nameMapThickness } : {}),
+    };
   }
 
   const canvasEntries: Record<string, Uint8Array> = {};
@@ -401,6 +434,7 @@ export function buildXsArchive(
     });
 
     const canvasProcessing = byCanvas.get(canvas.id);
+    const canvasMaterial = materials.find((entry) => entry.canvasId === canvas.id);
     deviceProcessing[canvas.id] = {
       id: canvas.id,
       activeMode: 'LASER_PLANE',
@@ -408,8 +442,10 @@ export function buildXsArchive(
         LASER_PLANE: {
           ignoredDisplayIds: [],
           data: {
-            material: 0,
-            thickness: null,
+            material: canvasMaterial?.material.id ?? 0,
+            thickness: canvasMaterial
+              ? (canvasMaterial.thickness ?? canvasMaterial.material.thickness)
+              : null,
             perimeter: null,
             diameter: null,
             isProcessByLayer: false,
@@ -467,6 +503,7 @@ export function buildXsArchive(
       extName: file.extName,
       power: [file.device.power],
       processing: deviceProcessing,
+      ...(materials.length > 0 ? { customProjectData: { materialNameMap } } : {}),
     }),
     ...coverResourceEntries(file.cover),
   });
