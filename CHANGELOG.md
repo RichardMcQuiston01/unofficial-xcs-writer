@@ -2,7 +2,7 @@
 
 [Back to README](./README.md)
 
-| [Unreleased](#unreleased) | [0.10.0 - 2026-12-11](#0100---2026-12-11) | [0.9.0 - 2026-12-08](#090---2026-12-08) | [0.8.4 - 2026-10-19](#084---2026-10-19) | [0.8.3 - 2026-10-17](#083---2026-10-17) | [0.8.2 - 2026-10-13](#082---2026-10-13) | [0.8.1 - 2026-09-21](#081---2026-09-21) | [0.8.0 - 2026-09-21](#080---2026-09-21) | [0.7.0 - 2026-09-21](#070---2026-09-21) | [0.6.0 - 2026-09-21](#060---2026-09-21) | [0.5.0 - 2026-09-20](#050---2026-09-20) | [0.4.1 - 2026-09-19](#041---2026-09-19) | [0.4.0 - 2026-09-19](#040---2026-09-19) | [0.3.1 - 2026-08-17](#031---2026-08-17) | [0.3.0 - 2026-07-14](#030---2026-07-14) | [0.2.0 - 2026-07-14](#020---2026-07-14) | [0.1.0 - 2026-05-19](#010---2026-05-19) |
+| [Unreleased](#unreleased) | [0.11.0 - 2026-12-14](#0110---2026-12-14) | [0.10.0 - 2026-12-11](#0100---2026-12-11) | [0.9.0 - 2026-12-08](#090---2026-12-08) | [0.8.4 - 2026-10-19](#084---2026-10-19) | [0.8.3 - 2026-10-17](#083---2026-10-17) | [0.8.2 - 2026-10-13](#082---2026-10-13) | [0.8.1 - 2026-09-21](#081---2026-09-21) | [0.8.0 - 2026-09-21](#080---2026-09-21) | [0.7.0 - 2026-09-21](#070---2026-09-21) | [0.6.0 - 2026-09-21](#060---2026-09-21) | [0.5.0 - 2026-09-20](#050---2026-09-20) | [0.4.1 - 2026-09-19](#041---2026-09-19) | [0.4.0 - 2026-09-19](#040---2026-09-19) | [0.3.1 - 2026-08-17](#031---2026-08-17) | [0.3.0 - 2026-07-14](#030---2026-07-14) | [0.2.0 - 2026-07-14](#020---2026-07-14) | [0.1.0 - 2026-05-19](#010---2026-05-19) |
 
 All notable changes to this project will be documented in this file.
 
@@ -10,6 +10,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+[Back to Top](#changelog)
+
+## [0.11.0] - 2026-12-14
+
+### Added
+
+- **xTool X1** in `XTOOL_MACHINES` (device code `JS001`), verified from three new
+  `xs_samples/X1_*.xs` exports, one per laser module.
+- `XCSGeneratorOptions.laserModule` (and `createXCS`'s new optional second `options` argument):
+  picks a modular machine's laser module (`'Fiber 30W'`, `'MOPA 60W'` or `'UV 5W'` on the X1) and
+  adds its `laser` value (`30@red`, `60@red`, `5@uv`) to every processing profile. Unknown
+  modules throw.
+- `MachineProfile.powers` (full `power` array, written to `.xs`) and
+  `MachineProfile.laserModules`. Both are optional.
+- README "Supported Machines" now lists every machine's device code, `extId` and default
+  power, and notes that xTool Studio's "F2 Ultra MOPA" is the `F2 Ultra` entry.
+
+### Changed
+
+- `buildXsArchive` takes an optional sixth `devicePowers` argument. Existing calls behave as before.
+
+### Fixed
+
+- `package.json` had two `funding` keys; the stale Stripe one overrode Ko-fi. Only Ko-fi remains.
 
 [Back to Top](#changelog)
 

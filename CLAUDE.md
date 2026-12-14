@@ -223,6 +223,10 @@ verify `src/machines.ts`'s catalog:
   re-exported once per machine via xTool Studio's device switcher, one per `src/machines.ts`
   catalog entry; used only to verify each machine's `devices/device-<id>.json` fields, not
   exercised by `src/xs.test.ts` directly
+- `X1_Fiber.xs`, `X1_MOPA.xs`, `X1_UV5W.xs` — small X1 projects (xTool Studio 1.10.15), one per
+  laser module; read by `src/machines.test.ts` to verify the `X1` entry's `deviceCode`, `powers`,
+  and `laserModules`. `X1_MOPA.xs` also holds an inactive `F2 Ultra` device, so always read the
+  device named by `project.json`'s `activeDeviceId`
 
 ## Generation API (`src/builder.ts`, `src/layout.ts`)
 
@@ -280,7 +284,7 @@ pre-catalog behavior: `extId`/`extName`/`device.id` all equal that string, `devi
 to 55, and `.xs` output's `deviceCode` falls back to the device id itself (unchanged placeholder).
 
 **Catalog entries are reverse-engineered from real exports only, never guessed** — same rule as
-everything else in this repo. Currently 13 entries, one per distinct machine identity seen
+everything else in this repo. Currently 14 entries, one per distinct machine identity seen
 across `xcs_samples/`/`xs_samples/`:
 
 | Key | extId | extName | deviceCode | defaultPower | Verified from |
@@ -298,6 +302,21 @@ across `xcs_samples/`/`xs_samples/`:
 | `F1 Lite` | `GS005` | `F1 Lite` | `GS005` | `10` | `xs_samples/EditableText_F1Lite.xs` |
 | `F1 Ultra` | `F1Ultra` | `F1 Ultra` | `GS002` | `20` | `xs_samples/EditableText_F1Ultra.xs` |
 | `MetalFab` | `HJ003` | `MetalFab CNC Cutter` | `HJ003` | `1200` | `xs_samples/EditableText_MetalFab.xs` (a laser welder/CNC cutter, not a laser engraver — hence the much higher power value) |
+| `X1` | `X1` | `X1` | `JS001` | `55` | `xs_samples/X1_Fiber.xs`, `X1_MOPA.xs`, `X1_UV5W.xs` (`devices/device-JS001-1.json`) |
+
+xTool Studio's "F2 Ultra MOPA" is the `F2 Ultra` entry (`GS004-CLASS-4`, power `[60, 40]`),
+confirmed from a user export.
+
+**Modular machines (X1).** The X1 keeps device code `JS001` whatever laser module is fitted.
+Its `power` is always `[55, 20, 30, 5, 60, 0]` (stored as `powers`, written verbatim to `.xs`
+unless `devicePower` overrides it). The module is selected per processing profile by a `laser`
+value `"<watts>@<source>"`, found in each sample's `processing[canvasId].modes.LASER_PLANE.patches[*].overrides.laser`:
+`30@red` (Fiber 30W), `60@red` (MOPA 60W), `5@uv` (UV 5W). These are `laserModules`;
+`XCSGeneratorOptions.laserModule` adds the chosen value to every generated profile's `values`
+(unless already set). Generated files put `laser` directly in the profile's `values` rather than
+in a material patch — unverified against xTool Studio, like the other processing caveats.
+Inferred but unverified: `55` looks like a CO2 module (`55@co2` appears in base profiles) and
+`20` like a blue diode; they are not in `laserModules` until a sample confirms them.
 
 `F1`, `F2`, and `F2 Ultra (Single)` report a `power` array with more than one value in their
 source sample (e.g. `F1`'s `[10, 2]`); `defaultPower` uses only the first, per this module's

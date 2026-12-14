@@ -29,6 +29,14 @@ export interface XCSGeneratorOptions {
    */
   deviceId?: string | MachineProfile;
   devicePower?: number;
+  /**
+   * For a modular machine (one whose `MachineProfile` has
+   * `laserModules`, e.g. `"X1"`): the fitted laser module, by name
+   * (e.g. `"MOPA 60W"`). Every `processing` profile then gets that
+   * module's `laser` value, unless its `values` already set `laser`.
+   * `.xs`-only. Throws if the machine has no such module.
+   */
+  laserModule?: string;
   canvasWidth?: number;
   canvasHeight?: number;
 }
@@ -232,11 +240,17 @@ export class XCSGenerator {
   private canvases: CanvasState[] = [];
   /** The canvas `.add*()` calls currently target: the last one added. */
   private current!: CanvasState;
-  private options: Required<Omit<XCSGeneratorOptions, 'deviceId'>> & { deviceId: string };
+  private options: Required<Omit<XCSGeneratorOptions, 'deviceId' | 'laserModule'>> & {
+    deviceId: string;
+  };
   /** From `XTOOL_MACHINES`/a supplied `MachineProfile`; `deviceId` itself when the machine isn't known. */
   private extName: string;
   /** `.xs`-only; unset when the machine's real `deviceCode` isn't verified (see `src/machines.ts`). */
   private deviceCode: string | undefined;
+  /** `.xs`-only: the machine's full `power` array, when known and `devicePower` isn't overridden. */
+  private devicePowers: number[] | undefined;
+  /** `.xs`-only: the `laser` value of `XCSGeneratorOptions.laserModule`, added to every processing profile. */
+  private laserValue: string | undefined;
   /** Keyed by `JSON.stringify([canvasId, processingType, values])` to merge a canvas's displays sharing identical settings into one binding. */
   private processingBindings: Map<string, XsProcessingBinding> = new Map();
 
@@ -247,6 +261,8 @@ export class XCSGenerator {
 
     this.extName = machine?.extName ?? deviceId;
     this.deviceCode = machine?.deviceCode;
+    this.devicePowers = options.devicePower ? undefined : machine?.powers;
+    this.laserValue = this.resolveLaserModule(machine, options.laserModule);
 
     this.options = {
       deviceId,
@@ -330,6 +346,28 @@ export class XCSGenerator {
     }
     rows.push({ values, repeat } satisfies XsVariableRow);
     return this;
+  }
+
+  /** Maps `laserModule` to its `laser` value; throws a descriptive error when the machine has no such module. */
+  private resolveLaserModule(
+    machine: MachineProfile | undefined,
+    laserModule: string | undefined
+  ): string | undefined {
+    if (laserModule === undefined) return undefined;
+
+    const modules = machine?.laserModules;
+    if (!modules) {
+      throw new Error(
+        `laserModule "${laserModule}" was given, but machine "${machine?.name ?? 'unknown'}" has no laser modules.`
+      );
+    }
+    const laser = modules[laserModule];
+    if (laser === undefined) {
+      throw new Error(
+        `Unknown laserModule "${laserModule}" for ${machine?.name}. Expected one of: ${Object.keys(modules).join(', ')}.`
+      );
+    }
+    return laser;
   }
 
   /** Looks `deviceId` up in `XTOOL_MACHINES` by name, passes a supplied `MachineProfile` through, or returns `undefined` for a raw/unknown device id (including the "no option given" default of `"P2S"`). */
@@ -587,13 +625,17 @@ export class XCSGenerator {
       Array.from(this.processingBindings.values()),
       this.deviceCode,
       this.canvases.map((state) => state.variables),
-      this.canvases.flatMap((state) => (state.material ? [state.material] : []))
+      this.canvases.flatMap((state) => (state.material ? [state.material] : [])),
+      this.devicePowers
     );
   }
 
   /** Merges a display into an existing profile when another display already shares its exact `processing` settings, else starts a new one. */
   private registerProcessing(displayId: string, processing: Processing | undefined): void {
     if (!processing) return;
+    if (this.laserValue !== undefined && !('laser' in processing.values)) {
+      processing = { ...processing, values: { ...processing.values, laser: this.laserValue } };
+    }
 
     const canvasId = this.current.canvas.id;
     const key = JSON.stringify([canvasId, processing.processingType, processing.values]);
@@ -891,6 +933,9 @@ export class XCSGenerator {
  * `MachineProfile` supplied directly, or a raw device id string --
  * see `XCSGeneratorOptions.deviceId`.
  */
-export function createXCS(deviceId: string | MachineProfile = 'P2S'): XCSGenerator {
-  return new XCSGenerator({ deviceId });
+export function createXCS(
+  deviceId: string | MachineProfile = 'P2S',
+  options: Omit<XCSGeneratorOptions, 'deviceId'> = {}
+): XCSGenerator {
+  return new XCSGenerator({ ...options, deviceId });
 }

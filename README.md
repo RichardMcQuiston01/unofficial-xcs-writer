@@ -140,14 +140,46 @@ To fill the variables of a file made in xTool Studio, use `setXsVariableRows(buf
 
 ## Supported Machines
 
-Pass one of these names to `createXCS`. The library then uses the real device ids and default power for that machine.
+Pass one of these names to `createXCS`. The library then uses the real device ids and default power for that machine. Every id below was read from a real xTool Studio export.
 
-| | | | |
+| Name | Device code (`.xs`) | `extId` | Default power |
 |---|---|---|---|
-| P2S | P3 | S1 | M2 |
-| M1 Ultra | F1 | F1 Lite | F1 Ultra |
-| F2 | F2 Ultra | F2 Ultra (Single) | F2 Ultra UV |
-| MetalFab | | | |
+| P2S | `ZY013` | `P2S` | 55 |
+| P3 | `ZY015` | `P3` | 80 |
+| S1 | `MD2` | `S1` | 40 |
+| M2 | `JS002` | `JS002` | 10 |
+| M1 Ultra | `ZH009` | `M1Ultra` | 20 |
+| F1 | `MF1` | `F1` | 10 |
+| F1 Lite | `GS005` | `GS005` | 10 |
+| F1 Ultra | `GS002` | `F1Ultra` | 20 |
+| F2 | `GS006` | `GS006` | 5 |
+| F2 Ultra | `GS004-CLASS-4` | `GS004-CLASS-4` | 60 |
+| F2 Ultra (Single) | `GS007-CLASS-4` | `GS007-CLASS-4` | 60 |
+| F2 Ultra UV | `GS009-CLASS-4` | `GS009-CLASS-4` | 5 |
+| X1 | `JS001` | `X1` | 55 (all modules: `[55, 20, 30, 5, 60, 0]`) |
+| MetalFab | `HJ003` | `HJ003` | 1200 |
+
+xTool Studio's "F2 Ultra MOPA" is the `F2 Ultra` entry (dual source, power `[60, 40]`). In a saved project, the device file is `devices/device-<device code>-<n>.json`. A project can hold devices it was switched away from, so read `project.json`'s `activeDeviceId` to find the current one.
+
+### X1 laser modules
+
+The X1 keeps one device code whatever module is fitted. The module is set on each processing profile as a `laser` value. Pass `laserModule` to choose it:
+
+| `laserModule` | `laser` value |
+|---|---|
+| `Fiber 30W` | `30@red` |
+| `MOPA 60W` | `60@red` |
+| `UV 5W` | `5@uv` |
+
+```ts
+const bytes = createXCS('X1', { laserModule: 'MOPA 60W' })
+  .addPath('M0 0L10 0L10 10L0 10Z', 0, 0, 10, 10, {
+    processing: { processingType: 'FILL_VECTOR_ENGRAVING', values: { power: 20, speed: 2000 } },
+  })
+  .toXsBytes();
+```
+
+Every profile gets the module's `laser` value unless its `values` already set one. An unknown module throws an error that lists the valid names.
 
 You can also pass a `MachineProfile` object or a plain device id string. A plain string still works, but it gets default values. To export one design for every machine, loop over `Object.keys(XTOOL_MACHINES)`.
 
