@@ -365,13 +365,18 @@ function coverResourceEntries(coverDataUrl: string): Record<string, Uint8Array> 
  * src/materials.ts. A canvas without one keeps `material: 0`,
  * `thickness: null`, and when no canvas has one the device file gets
  * no `customProjectData` at all, as before.
+ *
+ * `devicePowers` (from a `MachineProfile`'s `powers`, see src/machines.ts)
+ * replaces the device file's `power` array; `[file.device.power]` is
+ * written when omitted, as before.
  */
 export function buildXsArchive(
   file: XCSFile,
   processingBindings: XsProcessingBinding[] = [],
   deviceCode: string = file.device.id,
   variables: XsCanvasVariables[] = [],
-  materials: XsCanvasMaterial[] = []
+  materials: XsCanvasMaterial[] = [],
+  devicePowers?: number[]
 ): Uint8Array {
   if (file.canvas.length === 0) {
     throw new Error('Cannot build a .xs archive from a project with no canvas.');
@@ -501,7 +506,7 @@ export function buildXsArchive(
       deviceCode,
       extId: file.extId,
       extName: file.extName,
-      power: [file.device.power],
+      power: devicePowers ?? [file.device.power],
       processing: deviceProcessing,
       ...(materials.length > 0 ? { customProjectData: { materialNameMap } } : {}),
     }),

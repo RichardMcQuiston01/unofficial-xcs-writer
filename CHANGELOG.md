@@ -11,6 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **xTool X1** in `XTOOL_MACHINES` (device code `JS001`), verified from three new
+  `xs_samples/X1_*.xs` exports, one per laser module.
+- `XCSGeneratorOptions.laserModule` (and `createXCS`'s new optional second `options` argument):
+  picks a modular machine's laser module (`'Fiber 30W'`, `'MOPA 60W'` or `'UV 5W'` on the X1) and
+  adds its `laser` value (`30@red`, `60@red`, `5@uv`) to every processing profile. Unknown
+  modules throw.
+- `MachineProfile.powers` (full `power` array, written to `.xs`) and
+  `MachineProfile.laserModules`. Both are optional.
+- README "Supported Machines" now lists every machine's device code, `extId` and default
+  power, and notes that xTool Studio's "F2 Ultra MOPA" is the `F2 Ultra` entry.
+
+### Changed
+
+- `buildXsArchive` takes an optional sixth `devicePowers` argument. Existing calls behave as before.
+
 [Back to Top](#changelog)
 
 ## [0.10.0] - 2026-12-11

@@ -19,8 +19,15 @@
  * A few real machines report `power` as more than one value (e.g. a
  * dual-module laser's per-module power). `defaultPower` only holds a
  * single number, matching `XCSGeneratorOptions.devicePower`, so these
- * use the first value -- the fuller array isn't representable via the
- * current single-power API.
+ * use the first value. An entry may also carry the full array as
+ * `powers`, which `.xs` output then writes verbatim (currently only
+ * `X1`, whose module selection depends on it -- see `laserModules`).
+ *
+ * Modular machines (the X1) keep one `deviceCode` whatever laser module
+ * is fitted; the module is chosen per processing profile instead, by a
+ * `laser` value of the form `"<watts>@<source>"` (e.g. `"60@red"`).
+ * `laserModules` maps a readable module name to that value, and
+ * `XCSGeneratorOptions.laserModule` picks one.
  */
 
 export interface MachineProfile {
@@ -33,6 +40,18 @@ export interface MachineProfile {
   deviceCode?: string;
   /** Default `device.power`, overridable via `XCSGeneratorOptions.devicePower`. */
   defaultPower: number;
+  /**
+   * The full `power` array from a real `.xs` export, written verbatim to
+   * `devices/device-<id>.json` unless `XCSGeneratorOptions.devicePower`
+   * overrides it. `[defaultPower]` is written when omitted.
+   */
+  powers?: number[];
+  /**
+   * Laser modules this machine can take, as readable name -> processing
+   * profile `laser` value (e.g. `{ 'MOPA 60W': '60@red' }`). Only modular
+   * machines have this; see `XCSGeneratorOptions.laserModule`.
+   */
+  laserModules?: Record<string, string>;
 }
 
 /**
@@ -42,6 +61,8 @@ export interface MachineProfile {
  *   `xs_samples/EditableText_F2UltraUV.xs` (`deviceCode`).
  * - `S1`, `P3`, `M2`, `F2`, `F2 Ultra (Single)`, `F2 Ultra`, `M1 Ultra`,
  *   `F1`, `F1 Lite`, `F1 Ultra`, `MetalFab`: `xs_samples/EditableText_<Machine>.xs`.
+ * - `X1`: `xs_samples/X1_Fiber.xs`, `X1_MOPA.xs`, `X1_UV5W.xs` (xTool Studio
+ *   1.10.15) -- `devices/device-JS001-1.json` and each file's `laser` value.
  */
 export const XTOOL_MACHINES: Record<string, MachineProfile> = {
   P2S: {
@@ -134,5 +155,18 @@ export const XTOOL_MACHINES: Record<string, MachineProfile> = {
     extName: 'MetalFab CNC Cutter',
     deviceCode: 'HJ003',
     defaultPower: 1200,
+  },
+  X1: {
+    name: 'X1',
+    extId: 'X1',
+    extName: 'X1',
+    deviceCode: 'JS001',
+    defaultPower: 55,
+    powers: [55, 20, 30, 5, 60, 0],
+    laserModules: {
+      'Fiber 30W': '30@red',
+      'MOPA 60W': '60@red',
+      'UV 5W': '5@uv',
+    },
   },
 };
