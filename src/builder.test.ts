@@ -143,7 +143,7 @@ describe('machine identity', () => {
     expect(device.deviceCode).toBe('SomeCustomDevice');
   });
 
-  it('has exactly the 13 machines verified from real exports', () => {
+  it('has exactly the 14 machines verified from real exports', () => {
     expect(Object.keys(XTOOL_MACHINES).sort()).toEqual(
       [
         'P2S',
@@ -159,6 +159,7 @@ describe('machine identity', () => {
         'F1 Lite',
         'F1 Ultra',
         'MetalFab',
+        'X1',
       ].sort()
     );
   });
@@ -190,5 +191,71 @@ describe('machine identity', () => {
     expect(project.extName).toBe(expected.extName);
     expect(project.device.power).toBe(expected.defaultPower);
     expect(XTOOL_MACHINES[name].deviceCode).toBe(expected.deviceCode);
+  });
+});
+
+describe('XCSGenerator modular machines (X1)', () => {
+  const readDevice = (bytes: Uint8Array, id: string) =>
+    JSON.parse(new TextDecoder().decode(unzipSync(bytes)[`devices/device-${id}.json`]));
+  const readProfiles = (bytes: Uint8Array) =>
+    Object.values(
+      JSON.parse(new TextDecoder().decode(unzipSync(bytes)['profiles.json'])).profiles
+    ) as Array<{ processingType: string; values: Record<string, unknown> }>;
+  const engrave = { processingType: 'FILL_VECTOR_ENGRAVING', values: { power: 20, speed: 2000 } };
+
+  it('resolves X1 to its real extId/extName/deviceCode and writes the full power array', () => {
+    const bytes = createXCS('X1').toXsBytes();
+    const device = readDevice(bytes, 'X1');
+    expect(device.extId).toBe('X1');
+    expect(device.extName).toBe('X1');
+    expect(device.deviceCode).toBe('JS001');
+    expect(device.power).toEqual([55, 20, 30, 5, 60, 0]);
+  });
+
+  it('writes [devicePower] instead of the full array when devicePower is overridden', () => {
+    const bytes = createXCS('X1', { devicePower: 30 }).toXsBytes();
+    expect(readDevice(bytes, 'X1').power).toEqual([30]);
+  });
+
+  it.each([
+    ['Fiber 30W', '30@red'],
+    ['MOPA 60W', '60@red'],
+    ['UV 5W', '5@uv'],
+  ])('adds the %s laser value to every processing profile', (laserModule, laser) => {
+    const bytes = createXCS('X1', { laserModule })
+      .addPath('M0 0L10 0L10 10L0 10Z', 0, 0, 10, 10, { processing: engrave })
+      .addPath('M0 0L10 0', 0, 20, 10, 0, {
+        processing: { processingType: 'VECTOR_ENGRAVING', values: { power: 60, speed: 1550 } },
+      })
+      .toXsBytes();
+    const profiles = readProfiles(bytes);
+    expect(profiles).toHaveLength(2);
+    for (const profile of profiles) expect(profile.values.laser).toBe(laser);
+  });
+
+  it('keeps a laser value already set in processing values', () => {
+    const bytes = createXCS('X1', { laserModule: 'MOPA 60W' })
+      .addPath('M0 0L10 0L10 10L0 10Z', 0, 0, 10, 10, {
+        processing: { ...engrave, values: { ...engrave.values, laser: '5@uv' } },
+      })
+      .toXsBytes();
+    expect(readProfiles(bytes)[0].values.laser).toBe('5@uv');
+  });
+
+  it('adds no laser value when no laserModule is given', () => {
+    const bytes = createXCS('X1')
+      .addPath('M0 0L10 0L10 10L0 10Z', 0, 0, 10, 10, { processing: engrave })
+      .toXsBytes();
+    expect(readProfiles(bytes)[0].values).not.toHaveProperty('laser');
+  });
+
+  it('throws a descriptive error for an unknown laser module', () => {
+    expect(() => createXCS('X1', { laserModule: 'CO2 55W' })).toThrow(
+      /Unknown laserModule "CO2 55W" for X1\. Expected one of: Fiber 30W, MOPA 60W, UV 5W\./
+    );
+  });
+
+  it('throws when laserModule is given for a machine without laser modules', () => {
+    expect(() => createXCS('F2', { laserModule: 'MOPA 60W' })).toThrow(/has no laser modules/);
   });
 });

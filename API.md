@@ -2,7 +2,7 @@
 
 [Back to README](./README.md)
 
-| [`assertXcsFormat(buffer: ArrayBuffer): void`](#assertxcsformatbuffer-arraybuffer-void) | [`readXcsFile(buffer: ArrayBuffer): string`](#readxcsfilebuffer-arraybuffer-string) | [`extractXcsTokens(buffer: ArrayBuffer): string[]`](#extractxcstokensbuffer-arraybuffer-string) | [`renderXcsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxcsfilebuffer-variables-values-fonts-uint8array) | [`XcsVariable`](#xcsvariable) | [`.xs` (v2 workspace) format](#xs-v2-workspace-format) | [`assertXsFormat(buffer: ArrayBuffer): void`](#assertxsformatbuffer-arraybuffer-void) | [`extractXsTokens(buffer: ArrayBuffer): string[]`](#extractxstokensbuffer-arraybuffer-string) | [`renderXsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxsfilebuffer-variables-values-fonts-uint8array) | [`buildXsArchive(file, processingBindings?, deviceCode?, variables?, materials?): Uint8Array`](#buildxsarchivefile-processingbindings-devicecode-variables-materials-uint8array) | [`extractXsVariables(buffer: ArrayBuffer): XsCanvasVariableData[]`](#extractxsvariablesbuffer-arraybuffer-xscanvasvariabledata) | [`setXsVariableRows(buffer, rows): Uint8Array`](#setxsvariablerowsbuffer-rows-uint8array) | [`loadFont(buffer: ArrayBuffer)` / `loadDefaultFont()` / `layoutText(font, text, originX, originY)`](#loadfontbuffer-arraybuffer--loaddefaultfont--layouttextfont-text-originx-originy) | [Building (`src/builder.ts`, `src/layout.ts`, `src/machines.ts`)](#building-srcbuilderts-srclayoutts-srcmachinests) | [`XTOOL_MATERIALS` / `MaterialProfile`](#xtool_materials--materialprofile) |
+| [`assertXcsFormat(buffer: ArrayBuffer): void`](#assertxcsformatbuffer-arraybuffer-void) | [`readXcsFile(buffer: ArrayBuffer): string`](#readxcsfilebuffer-arraybuffer-string) | [`extractXcsTokens(buffer: ArrayBuffer): string[]`](#extractxcstokensbuffer-arraybuffer-string) | [`renderXcsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxcsfilebuffer-variables-values-fonts-uint8array) | [`XcsVariable`](#xcsvariable) | [`.xs` (v2 workspace) format](#xs-v2-workspace-format) | [`assertXsFormat(buffer: ArrayBuffer): void`](#assertxsformatbuffer-arraybuffer-void) | [`extractXsTokens(buffer: ArrayBuffer): string[]`](#extractxstokensbuffer-arraybuffer-string) | [`renderXsFile(buffer, variables, values, fonts?): Uint8Array`](#renderxsfilebuffer-variables-values-fonts-uint8array) | [`buildXsArchive(file, processingBindings?, deviceCode?, variables?, materials?, devicePowers?): Uint8Array`](#buildxsarchivefile-processingbindings-devicecode-variables-materials-devicepowers-uint8array) | [`extractXsVariables(buffer: ArrayBuffer): XsCanvasVariableData[]`](#extractxsvariablesbuffer-arraybuffer-xscanvasvariabledata) | [`setXsVariableRows(buffer, rows): Uint8Array`](#setxsvariablerowsbuffer-rows-uint8array) | [`loadFont(buffer: ArrayBuffer)` / `loadDefaultFont()` / `layoutText(font, text, originX, originY)`](#loadfontbuffer-arraybuffer--loaddefaultfont--layouttextfont-text-originx-originy) | [Building (`src/builder.ts`, `src/layout.ts`, `src/machines.ts`)](#building-srcbuilderts-srclayoutts-srcmachinests) | [`XTOOL_MATERIALS` / `MaterialProfile`](#xtool_materials--materialprofile) |
 
 ## `assertXcsFormat(buffer: ArrayBuffer): void`
 
@@ -74,7 +74,7 @@ Same substitution and glyph-regeneration behavior as `renderXcsFile` (see above 
 
 [Back to Top](#api-reference)
 
-## `buildXsArchive(file, processingBindings?, deviceCode?, variables?, materials?): Uint8Array`
+## `buildXsArchive(file, processingBindings?, deviceCode?, variables?, materials?, devicePowers?): Uint8Array`
 
 Packages an already-`generate()`d project (see Building, below) into a `.xs` v2 ZIP archive, writing every canvas in `file.canvas`. You won't normally call this directly — use `XCSGenerator.toXsBytes()` instead, which calls it for you and fills in the optional arguments:
 
@@ -85,6 +85,7 @@ Packages an already-`generate()`d project (see Building, below) into a `.xs` v2 
 | `deviceCode` | `string` (default `file.device.id`) | The machine's device code, e.g. `"ZY013"` for a P2S. |
 | `variables` | `XsCanvasVariables[]` (default `[]`) | Native xTool Studio variables per canvas: `{ canvasId, variables: [{ name, displayId }], rows }`. See `extractXsVariables` below. |
 | `materials` | `XsCanvasMaterial[]` (default `[]`) | Selected material per canvas: `{ canvasId, material, thickness? }`. See `XTOOL_MATERIALS` below. |
+| `devicePowers` | `number[]` (optional) | The device file's full `power` array, from a `MachineProfile`'s `powers` (e.g. the X1's six module powers). `[file.device.power]` when omitted. |
 
 [Back to Top](#api-reference)
 
@@ -110,7 +111,7 @@ Lower-level glyph-extraction primitives everything else in this library is built
 
 ## Building (`src/builder.ts`, `src/layout.ts`, `src/machines.ts`)
 
-`createXCS(deviceId?)` / `new XCSGenerator(options?)` — starts a new project (one canvas, one default layer). `deviceId` (and `options.deviceId`) accepts a `XTOOL_MACHINES` key, a `MachineProfile` object, or a raw device id string — see "Building a project from scratch" in the [README](./README.md). Chainable methods:
+`createXCS(deviceId?, options?)` / `new XCSGenerator(options?)` — starts a new project (one canvas, one default layer). `deviceId` (and `options.deviceId`) accepts a `XTOOL_MACHINES` key, a `MachineProfile` object, or a raw device id string — see "Building a project from scratch" in the [README](./README.md). `options.laserModule` picks a modular machine's laser module (e.g. `createXCS('X1', { laserModule: 'MOPA 60W' })`) — see "X1 laser modules" in the README. `MachineProfile` has two optional fields for this: `powers` (the full `power` array, written to `.xs` output unless `devicePower` overrides it) and `laserModules` (module name → `laser` value). Chainable methods:
 
 | Method | Adds |
 |--------|------|
